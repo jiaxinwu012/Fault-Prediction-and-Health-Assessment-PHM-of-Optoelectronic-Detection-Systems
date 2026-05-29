@@ -1,0 +1,9 @@
+algorithms:
+  - gmm
+  - hsmm
+
+outputs:
+  logs: results/logs
+  legacy_result_roots:
+    gmm: results/assessment/gmm_results
+    hsmm: results/assessment/hsmm_results

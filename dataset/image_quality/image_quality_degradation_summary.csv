@@ -1,0 +1,3 @@
+﻿source,file,rows,units,cycle_min,cycle_max,fault_mode_counts,binary_label_counts
+client_large,image_quality_degradation_client_large.csv,71232,600,1,151,"{'coupled_severe_fault': 16976, 'bad_pixel_degradation': 14197, 'nonuniformity_degradation': 14170, 'mtf_degradation': 14058, 'normal': 11831}","{'degraded': 59401, 'normal': 11831}"
+dense_single_unit,image_quality_degradation_dense_single_unit.csv,999,5,1,232,"{'nonuniformity_degradation': 232, 'mtf_degradation': 217, 'normal': 213, 'coupled_severe_fault': 185, 'bad_pixel_degradation': 152}","{'degraded': 786, 'normal': 213}"

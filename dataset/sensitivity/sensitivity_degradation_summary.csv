@@ -1,0 +1,3 @@
+﻿source,file,rows,units,cycle_min,cycle_max,fault_mode_counts,binary_label_counts
+client_large,sensitivity_degradation_client_large.csv,42978,360,1,151,"{'coupled_severe_fault': 16976, 'sensitivity_degradation': 14171, 'normal': 11831}","{'degraded': 31147, 'normal': 11831}"
+dense_single_unit,sensitivity_degradation_dense_single_unit.csv,607,3,1,213,"{'normal': 213, 'sensitivity_degradation': 209, 'coupled_severe_fault': 185}","{'degraded': 394, 'normal': 213}"

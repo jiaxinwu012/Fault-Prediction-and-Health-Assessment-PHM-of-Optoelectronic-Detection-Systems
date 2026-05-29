@@ -1,0 +1,12 @@
+project:
+  source_script_dir: ..
+  log_dir: results/logs
+
+data:
+  root: dataset
+  datasets:
+    sifuqi: dataset/sifuqi
+    zhilengji: dataset/zhilengji
+    sensitivity: dataset/sensitivity
+    image_quality: dataset/image_quality
+    cmapss: dataset/cmapss

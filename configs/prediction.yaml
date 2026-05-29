@@ -1,0 +1,17 @@
+algorithms:
+  - elm
+  - svr
+  - lstm
+  - hsmm
+
+default_dataset: all
+default_split: random
+default_include_cmapss: false
+
+outputs:
+  logs: results/logs
+  result_roots:
+    elm: results/prediction/elm_results
+    svr: results/prediction/svr_results
+    lstm: results/prediction/lstm_results
+    hsmm: results/prediction/hsmm_results

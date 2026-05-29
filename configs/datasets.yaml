@@ -1,0 +1,28 @@
+# Dataset registry used by the benchmark wrappers.
+#
+# The legacy algorithms still own the detailed loading code. This file is the
+# human-readable registry for experiment planning and documentation.
+
+prediction_datasets:
+  - key: sifuqi
+    name: servo_tracking_degradation
+    task_group: degradation
+  - key: zhilengji
+    name: cooler_temperature_control_degradation
+    task_group: degradation
+  - key: sensitivity
+    name: sensitivity_degradation
+    task_group: degradation
+  - key: image_quality
+    name: image_quality_degradation
+    task_group: degradation
+  - key: cmapss
+    name: nasa_cmapss_turbofan_degradation
+    task_group: benchmark
+
+health_components:
+  - temperature_control
+  - sensitivity
+  - image_quality
+  - servo_tracking
+

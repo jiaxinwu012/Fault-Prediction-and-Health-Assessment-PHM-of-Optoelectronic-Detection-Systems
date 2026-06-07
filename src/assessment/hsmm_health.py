@@ -16,6 +16,7 @@ from assessment.common import (
     PROJECT_ROOT,
     add_health_truth,
     calibrate_component_degradation,
+    component_display_name,
     component_train_test_split,
     degradation_to_level,
     downsample_component,
@@ -24,10 +25,15 @@ from assessment.common import (
     evaluate_system,
     level_to_degradation,
     load_all_components,
+    metric_display_name,
     output_health_frame,
     plot_component_curves,
+    plot_component_hi_curves,
     plot_confusion,
+    plot_indicator_curves,
+    plot_indicator_hi_curves,
     plot_system_curves,
+    plot_system_hi_curves,
     save_json,
     save_pickle,
     system_fusion,
@@ -43,11 +49,11 @@ MAX_ROWS_PER_COMPONENT = 60000
 RANDOM_STATE = 42
 EPS = 1e-9
 HI_DEFINITIONS = {
-    "temperature_control": "HI = 100 * (1 - G), G = 0.40*g(T_stable_K) + 0.35*g(t_cool_hours) + 0.25*g(sigma_T_K), each g normalized from unit initial value to failure threshold.",
-    "sensitivity": "HI = 100 * health_index or 100 * sensitivity_health; degradation G = 1 - HI/100.",
-    "image_quality": "HI = 100 * health_index or 100 * image_quality_health; degradation G = 1 - HI/100.",
-    "servo_tracking": "HI = 100 * (1 - target_degradation), where target_degradation is mapped from normal/mild/moderate/severe state segments.",
-    "system": "System HI = 100 * (1 - fused system degradation), where component degradation is weight-fused and adjusted by subsystem fault-chain rules.",
+    "temperature_control": "探测器-温控性能：HI = 100 * (1 - G)，G 由 T_stable_K、t_cool_hours、sigma_T_K 加权归一化得到。",
+    "sensitivity": "信号处理机-灵敏度：HI = 100 * health_index 或 sensitivity_health，G = 1 - HI/100。",
+    "image_quality": "缓冲驱动器-成像质量：HI = 100 * health_index 或 image_quality_health，G = 1 - HI/100。",
+    "servo_tracking": "伺服控制器-伺服跟踪：HI = 100 * (1 - target_degradation)。",
+    "system": "系统级：由四类设备级指标退化度加权融合，并结合故障链规则得到系统退化度；系统 HI = 100 * (1 - 系统退化度)。",
 }
 COOLER_HI_COMPONENTS = {
     "T_stable_K": {"fail": 82.0, "weight": 0.40},
@@ -149,7 +155,7 @@ def enforce_monotonic_levels(df: pd.DataFrame, levels: np.ndarray) -> np.ndarray
 
 
 class GaussianDurationHSMMHealthModel:
-    """Supervised Gaussian HSMM for five-level subsystem health assessment."""
+    """Supervised Gaussian HSMM for five-level device health assessment."""
 
     def __init__(self, n_levels: int = 5, pca_dim: int = 32, random_state: int = 42):
         self.n_levels = n_levels
@@ -297,12 +303,14 @@ def assess_component(component, output_dir: Path) -> tuple[pd.DataFrame, dict, G
     test_health = health.iloc[test_idx].reset_index(drop=True)
     metrics = evaluate_levels(test_health)
     metrics["component"] = component.name
+    metrics["device"] = component_display_name(component.name)
+    metrics["indicator"] = metric_display_name(component.name)
     metrics["train_samples"] = int(len(train_idx))
     metrics["test_samples"] = int(len(test_idx))
 
     plot_confusion(
         metrics["confusion_matrix"],
-        f"HSMM {component.name} health-level confusion",
+        f"HSMM {component_display_name(component.name)}（{metric_display_name(component.name)}）健康等级混淆矩阵",
         output_dir / "figures" / "components" / f"{component.name}_confusion_matrix.png",
     )
     pd.DataFrame(metrics["confusion_matrix"]).to_csv(
@@ -336,16 +344,26 @@ def run() -> dict:
     system_metrics = evaluate_system(system_health)
 
     component_health.to_csv(output_dir / "hsmm_component_health.csv", index=False, encoding="utf-8-sig")
+    component_health.to_csv(output_dir / "hsmm_device_health.csv", index=False, encoding="utf-8-sig")
+    component_health.to_csv(output_dir / "hsmm_indicator_health.csv", index=False, encoding="utf-8-sig")
     system_health.to_csv(output_dir / "hsmm_system_health.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(component_metrics.values()).to_csv(output_dir / "hsmm_component_metrics.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(component_metrics.values()).to_csv(output_dir / "hsmm_device_metrics.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(component_metrics.values()).to_csv(output_dir / "hsmm_indicator_metrics.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame([system_metrics]).to_csv(output_dir / "hsmm_system_metrics.csv", index=False, encoding="utf-8-sig")
     save_pickle(output_dir / "models" / MODEL_FILENAME, trained_models)
 
     plot_component_curves(component_health, "HSMM", output_dir / "figures" / "hsmm_component_degradation_curves.png")
+    plot_component_curves(component_health, "HSMM", output_dir / "figures" / "hsmm_device_degradation_curves.png")
+    plot_indicator_curves(component_health, "HSMM", output_dir / "figures" / "hsmm_indicator_degradation_curves.png")
     plot_system_curves(system_health, "HSMM", output_dir / "figures" / "hsmm_system_health_curves.png")
+    plot_component_hi_curves(component_health, "HSMM", output_dir / "figures" / "hsmm_component_hi_curves.png")
+    plot_component_hi_curves(component_health, "HSMM", output_dir / "figures" / "hsmm_device_hi_curves.png")
+    plot_indicator_hi_curves(component_health, "HSMM", output_dir / "figures" / "hsmm_indicator_hi_curves.png")
+    plot_system_hi_curves(system_health, "HSMM", output_dir / "figures" / "hsmm_system_hi_curves.png")
     plot_confusion(
         system_metrics["confusion_matrix"],
-        "HSMM equipment-level health confusion",
+        "HSMM 系统级健康等级混淆矩阵",
         output_dir / "figures" / "hsmm_system_confusion_matrix.png",
     )
 
@@ -353,6 +371,7 @@ def run() -> dict:
         "method": "HSMM_HEALTH",
         "hi_definitions": HI_DEFINITIONS,
         "components": component_metrics,
+        "devices": component_metrics,
         "system": system_metrics,
         "weights": COMPONENT_WEIGHTS,
         "model_path": str(output_dir / "models" / MODEL_FILENAME),
@@ -360,7 +379,7 @@ def run() -> dict:
         "accuracy_requirement_met": bool(system_metrics["accuracy"] >= 0.90),
     }
     save_json(output_dir / "hsmm_health_summary.json", summary)
-    write_report(output_dir / "hsmm_health_report.txt", "HSMM Health Assessment", component_metrics, system_metrics, output_dir)
+    write_report(output_dir / "hsmm_health_report.txt", "HSMM 系统级健康评估", component_metrics, system_metrics, output_dir)
 
     print(f"System accuracy: {system_metrics['accuracy']:.4f}")
     print(f"Output directory: {output_dir}")
@@ -368,7 +387,7 @@ def run() -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="HSMM subsystem and equipment-level health assessment.")
+    parser = argparse.ArgumentParser(description="HSMM device-level and system-level health assessment.")
     parser.parse_args()
     run()
 

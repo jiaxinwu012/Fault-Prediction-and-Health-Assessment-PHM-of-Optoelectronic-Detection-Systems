@@ -326,18 +326,19 @@ def rul_ratio_sample_weights(y_ratio: np.ndarray) -> np.ndarray:
 def plot_history(history, path: Path, title: str):
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.6))
     epochs = np.arange(1, len(history.history["loss"]) + 1)
-    axes[0].plot(epochs, history.history["loss"], marker="o", label="train")
+    axes[0].plot(epochs, history.history["loss"], marker="o", label="训练集")
     if "val_loss" in history.history:
-        axes[0].plot(epochs, history.history["val_loss"], marker="o", label="val")
-    axes[0].set_title("Loss")
+        axes[0].plot(epochs, history.history["val_loss"], marker="o", label="验证集")
+    axes[0].set_title("损失函数")
     axes[0].grid(alpha=0.25)
     axes[0].legend()
     metric = "accuracy" if "accuracy" in history.history else "mae"
-    axes[1].plot(epochs, history.history[metric], marker="o", label=f"train_{metric}")
+    metric_label = "准确率" if metric == "accuracy" else "平均绝对误差 MAE"
+    axes[1].plot(epochs, history.history[metric], marker="o", label=f"训练集 {metric_label}")
     val_metric = f"val_{metric}"
     if val_metric in history.history:
-        axes[1].plot(epochs, history.history[val_metric], marker="o", label=f"val_{metric}")
-    axes[1].set_title(metric.upper())
+        axes[1].plot(epochs, history.history[val_metric], marker="o", label=f"验证集 {metric_label}")
+    axes[1].set_title(metric_label)
     axes[1].grid(alpha=0.25)
     axes[1].legend()
     fig.suptitle(title, fontsize=14, fontweight="bold")
@@ -350,12 +351,12 @@ def plot_confusion_matrix(cm, path: Path, title: str):
     fig, ax = plt.subplots(figsize=(5.8, 4.8))
     im = ax.imshow(cm, cmap="Greens")
     ax.set_title(title, fontsize=14, fontweight="bold")
-    ax.set_xlabel("Predicted")
-    ax.set_ylabel("True")
+    ax.set_xlabel("预测类别")
+    ax.set_ylabel("真实类别")
     ax.set_xticks([0, 1])
     ax.set_yticks([0, 1])
-    ax.set_xticklabels(["Normal", "Fault"])
-    ax.set_yticklabels(["Normal", "Fault"])
+    ax.set_xticklabels(["正常", "故障"])
+    ax.set_yticklabels(["正常", "故障"])
     for i in range(cm.shape[0]):
         for j in range(cm.shape[1]):
             ax.text(j, i, str(cm[i, j]), ha="center", va="center", fontsize=12)
@@ -366,8 +367,9 @@ def plot_confusion_matrix(cm, path: Path, title: str):
 
 
 def plot_metric_bars(metrics, path: Path, title: str):
-    names = ["accuracy", "precision", "recall", "f1"]
-    values = [metrics[name] for name in names]
+    keys = ["accuracy", "precision", "recall", "f1"]
+    names = ["准确率", "精确率", "召回率", "F1"]
+    values = [metrics[name] for name in keys]
     fig, ax = plt.subplots(figsize=(7.5, 4.6))
     colors = ["#2E7D32", "#00A6A6", "#F2C94C", "#EB5757"]
     ax.bar(names, values, color=colors, alpha=0.9)
@@ -389,8 +391,8 @@ def plot_roc(y_true, proba, path: Path, title: str):
     fig, ax = plt.subplots(figsize=(6.2, 5.2))
     ax.plot(fpr, tpr, color="#2E7D32", lw=2, label=f"AUC={auc:.4f}")
     ax.plot([0, 1], [0, 1], "k--", lw=1.2)
-    ax.set_xlabel("False Positive Rate")
-    ax.set_ylabel("True Positive Rate")
+    ax.set_xlabel("假阳性率")
+    ax.set_ylabel("真阳性率")
     ax.set_title(title, fontsize=14, fontweight="bold")
     ax.grid(alpha=0.25)
     ax.legend()
@@ -408,15 +410,15 @@ def plot_regression_scatter(y_true, y_pred, path: Path, title: str, ylabel: str)
     min_v = float(min(y_true.min(), y_pred.min()))
     max_v = float(max(y_true.max(), y_pred.max()))
     axes[0].plot([min_v, max_v], [min_v, max_v], "k--", lw=1.5)
-    axes[0].set_xlabel(f"True {ylabel}")
-    axes[0].set_ylabel(f"Predicted {ylabel}")
-    axes[0].set_title("LSTM Prediction vs Truth")
+    axes[0].set_xlabel(f"真实{elm_core.display_target_name(ylabel)}")
+    axes[0].set_ylabel(f"预测{elm_core.display_target_name(ylabel)}")
+    axes[0].set_title("LSTM 预测值与真实值对比")
     axes[0].grid(alpha=0.25)
     axes[1].hist(err, bins=38, color="#4C78A8", alpha=0.82, edgecolor="white")
     axes[1].axvline(0, color="#EB5757", linestyle="--", lw=1.6)
-    axes[1].set_xlabel("Prediction Error")
-    axes[1].set_ylabel("Count")
-    axes[1].set_title(f"Residuals: MAE={mean_absolute_error(y_true, y_pred):.3f}, RMSE={rmse(y_true, y_pred):.3f}")
+    axes[1].set_xlabel("预测误差")
+    axes[1].set_ylabel("样本数")
+    axes[1].set_title(f"残差分布：MAE={mean_absolute_error(y_true, y_pred):.3f}, RMSE={rmse(y_true, y_pred):.3f}")
     axes[1].grid(alpha=0.25)
     fig.suptitle(title, fontsize=15, fontweight="bold")
     fig.tight_layout()
@@ -438,11 +440,11 @@ def plot_trajectories(meta: pd.DataFrame, y_true, y_pred, path: Path, title: str
     for idx, group in enumerate(groups):
         ax = axes[idx // cols][idx % cols]
         one = work[work["group"] == group].sort_values("time")
-        ax.plot(one["time"], one["true"], color="#222222", lw=1.8, label="True")
-        ax.plot(one["time"], one["pred"], color=palette[idx % len(palette)], lw=1.8, label="LSTM")
-        ax.set_title(str(group), fontsize=11, fontweight="bold")
-        ax.set_xlabel("Time / Cycle")
-        ax.set_ylabel(ylabel)
+        ax.plot(one["time"], one["true"], color="#222222", lw=1.8, label="真实值")
+        ax.plot(one["time"], one["pred"], color=palette[idx % len(palette)], lw=1.8, label="LSTM 预测值")
+        ax.set_title(elm_core.display_route_label(group), fontsize=11, fontweight="bold")
+        ax.set_xlabel("时间/循环")
+        ax.set_ylabel(elm_core.display_target_name(ylabel))
         ax.grid(alpha=0.25)
         ax.legend(fontsize=9)
     for idx in range(len(groups), rows * cols):
@@ -508,7 +510,7 @@ def run_lstm_dense_single_unit_demo(
     dense_features = dense_pre.build_features(dense_raw, config)
     for col in preprocessor.feature_columns:
         if col not in dense_features.columns:
-            dense_features[col] = np.nan
+            dense_features[col] = 0.0
     dense_features = dense_features[preprocessor.feature_columns]
 
     x_dense, dense_rul_y, dense_meta = make_future_sequences(dense_features, dense_raw, dense_rul, config, SEQUENCE_LENGTH, FUTURE_STEPS)
@@ -544,14 +546,14 @@ def run_lstm_dense_single_unit_demo(
     plot_confusion_matrices_by_step(
         dense_fault_metrics,
         dense_dir / dense_cm_name,
-        f"{config.display_name} Dense Fault Forecast Confusion Matrices",
+        f"{config.display_name} 密集样本 LSTM 故障预测混淆矩阵",
     )
     created.append(f"dense_single_unit_demo/{dense_cm_name}")
     dense_metrics_name = f"dense_LSTM_{dataset_key}_fault_metrics_by_step.png"
     plot_fault_metrics_by_step(
         dense_fault_metrics,
         dense_dir / dense_metrics_name,
-        f"{config.display_name} Dense Fault Metrics by Horizon",
+        f"{config.display_name} 密集样本 LSTM 故障预测分步指标",
     )
     created.append(f"dense_single_unit_demo/{dense_metrics_name}")
     dense_fault_table.to_csv(dense_dir / f"dense_LSTM_{dataset_key}_fault_future_predictions.csv", index=False, encoding="utf-8-sig")
@@ -590,7 +592,7 @@ def run_lstm_dense_single_unit_demo(
     elm_core.plot_dual_target_scatter_error(
         dense_primary_targets,
         dense_dir / dense_scatter_name,
-        f"{config.display_name} Dense RUL and HI Prediction Scatter/Error, t+{FUTURE_STEPS[0]}",
+        f"{config.display_name} 密集样本 RUL 与 HI 预测误差，t+{FUTURE_STEPS[0]}",
     )
     created.append(f"dense_single_unit_demo/{dense_scatter_name}")
     dense_trajectory_name = "dense_lstm_rul_hi_prediction_trajectories.png"
@@ -598,7 +600,7 @@ def run_lstm_dense_single_unit_demo(
         dense_meta,
         dense_primary_targets,
         dense_dir / dense_trajectory_name,
-        f"{config.display_name} Dense Representative RUL and HI Trajectories, t+{FUTURE_STEPS[0]}",
+        f"{config.display_name} 密集样本 RUL 与 HI 代表性预测轨迹，t+{FUTURE_STEPS[0]}",
     )
     created.append(f"dense_single_unit_demo/{dense_trajectory_name}")
     dense_mode_name = "dense_lstm_rul_hi_prediction_mode_metrics.png"
@@ -606,7 +608,7 @@ def run_lstm_dense_single_unit_demo(
         dense_meta,
         dense_primary_targets,
         dense_dir / dense_mode_name,
-        f"{config.display_name} Dense RUL and HI Metrics by Mode, t+{FUTURE_STEPS[0]}",
+        f"{config.display_name} 密集样本 RUL 与 HI 分模式指标，t+{FUTURE_STEPS[0]}",
     )
     created.append(f"dense_single_unit_demo/{dense_mode_name}")
 
@@ -641,9 +643,19 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
 
     raw, fault, rul, hi, meta = load_dataset(dataset_key, requested_name)
     raw = raw.sort_values([config.group_col, config.time_col]).reset_index(drop=True) if config.group_col in raw.columns else raw.reset_index(drop=True)
-    fault = pd.Series(fault).astype(int).reset_index(drop=True)
-    rul = pd.Series(rul).astype(float).reset_index(drop=True)
-    hi = pd.Series(hi).astype(float).reset_index(drop=True)
+    # Extract targets from sorted raw to avoid index misalignment
+    rul = raw["RUL"].astype(float)
+    hi = raw["HI"].astype(float)
+    if "binary_label" in raw.columns:
+        fault = raw["binary_label"].astype(int)
+    elif dataset_key == "sifuqi":
+        fault = (raw["HI"] <= elm_core.SERVO_WARNING_HI_THRESHOLD).astype(int)
+    elif dataset_key == "zhilengji":
+        fault = (raw["HI"] <= elm_core.COOLER_WARNING_HI_THRESHOLD).astype(int)
+    elif dataset_key == "cmapss":
+        fault = (raw["RUL"] <= elm_core.FAULT_RUL_THRESHOLD).astype(int)
+    else:
+        fault = pd.Series(0, index=raw.index, dtype=int)
 
     preprocessor = TabularPreprocessor(proposed_features_only=PROPOSED_FEATURES_ONLY)
     features = preprocessor.build_features(raw, config)
@@ -697,7 +709,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         callbacks=callbacks(out_dir, f"LSTM_{dataset_key}_RUL_model"),
     )
     rul_history_name = f"LSTM_{dataset_key}_RUL_training_history.png"
-    plot_history(hist_rul, out_dir / rul_history_name, f"{config.display_name} RUL Training")
+    plot_history(hist_rul, out_dir / rul_history_name, f"{config.display_name} RUL 训练过程")
     created_plot_files.append(rul_history_name)
     rul_pred = rul_y_scaler.inverse_transform(rul_model.predict(x_test, verbose=0))
     rul_pred = np.clip(rul_pred, 0.0, float(np.nanmax(rul)))
@@ -719,7 +731,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         callbacks=callbacks(out_dir, f"LSTM_{dataset_key}_HI_model"),
     )
     hi_history_name = f"LSTM_{dataset_key}_HI_training_history.png"
-    plot_history(hist_hi, out_dir / hi_history_name, f"{config.display_name} HI Training")
+    plot_history(hist_hi, out_dir / hi_history_name, f"{config.display_name} HI 训练过程")
     created_plot_files.append(hi_history_name)
     hi_pred = hi_y_scaler.inverse_transform(hi_model.predict(x_test, verbose=0))
     hi_pred = np.clip(hi_pred, 0.0, 1.0)
@@ -765,7 +777,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         fault_prediction_table[f"true_RUL_step_{step}"] = y_rul_test[:, col_idx]
         fault_prediction_table[f"pred_RUL_step_{step}"] = rul_pred[:, col_idx]
         roc_name = f"LSTM_{dataset_key}_fault_step_{step}_roc.png"
-        plot_roc(true_fault, auc_score, out_dir / roc_name, f"{config.display_name} LSTM Fault ROC, t+{step}")
+        plot_roc(true_fault, auc_score, out_dir / roc_name, f"{config.display_name} LSTM 故障预测 ROC 曲线，t+{step}")
         created_plot_files.append(roc_name)
 
     cls_metrics = fault_prediction_metrics[f"step_{FUTURE_STEPS[0]}"]
@@ -773,14 +785,14 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     plot_confusion_matrices_by_step(
         fault_prediction_metrics,
         out_dir / fault_cm_name,
-        f"{config.display_name} Fault Forecast Confusion Matrices",
+        f"{config.display_name} LSTM 故障预测混淆矩阵",
     )
     created_plot_files.append(fault_cm_name)
     fault_metrics_name = f"LSTM_{dataset_key}_fault_metrics_by_step.png"
     plot_fault_metrics_by_step(
         fault_prediction_metrics,
         out_dir / fault_metrics_name,
-        f"{config.display_name} Fault Forecast Metrics by Horizon",
+        f"{config.display_name} LSTM 故障预测分步指标",
     )
     created_plot_files.append(fault_metrics_name)
     fault_prediction_table.to_csv(out_dir / f"LSTM_{dataset_key}_fault_future_predictions.csv", index=False, encoding="utf-8-sig")
@@ -823,7 +835,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
             y_true[:, 0],
             y_pred[:, 0],
             out_dir / scatter_name,
-            f"{config.display_name} LSTM {target_name} Prediction, t+{FUTURE_STEPS[0]}",
+            f"{config.display_name} LSTM {target_name} 预测误差，t+{FUTURE_STEPS[0]}",
             target_name,
         )
         created_plot_files.append(scatter_name)
@@ -834,7 +846,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
             y_true[:, 0],
             y_pred[:, 0],
             out_dir / trajectory_name,
-            f"{config.display_name} LSTM {target_name} Representative Trajectories, t+{FUTURE_STEPS[0]}",
+            f"{config.display_name} LSTM {target_name} 代表性预测轨迹，t+{FUTURE_STEPS[0]}",
             target_name,
         )
         created_plot_files.append(trajectory_name)
@@ -848,7 +860,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     elm_core.plot_dual_target_scatter_error(
         primary_targets,
         out_dir / paired_scatter_name,
-        f"{config.display_name} RUL and HI Prediction Scatter/Error, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 预测误差，t+{primary_step}",
     )
     created_plot_files.append(paired_scatter_name)
     paired_trajectory_name = "lstm_rul_hi_prediction_trajectories.png"
@@ -856,7 +868,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         seq_meta.iloc[test_idx].reset_index(drop=True),
         primary_targets,
         out_dir / paired_trajectory_name,
-        f"{config.display_name} Representative RUL and HI Prediction Trajectories, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 代表性预测轨迹，t+{primary_step}",
     )
     created_plot_files.append(paired_trajectory_name)
     paired_mode_name = "lstm_rul_hi_prediction_mode_metrics.png"
@@ -864,7 +876,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         seq_meta.iloc[test_idx].reset_index(drop=True),
         primary_targets,
         out_dir / paired_mode_name,
-        f"{config.display_name} RUL and HI Prediction Metrics by Mode, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 分模式预测指标，t+{primary_step}",
     )
     created_plot_files.append(paired_mode_name)
 

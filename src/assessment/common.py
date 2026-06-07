@@ -26,11 +26,11 @@ DATA_ROOT = PROJECT_ROOT / "光电探测项目仿真数据集"
 LOCAL_DATA_ROOT = DATASET_ROOT
 
 LEVEL_NAMES = {
-    1: "I_healthy",
-    2: "II_mild_degradation",
-    3: "III_moderate_degradation",
-    4: "IV_severe_degradation",
-    5: "V_failure_or_near_failure",
+    1: "I_健康",
+    2: "II_轻度退化",
+    3: "III_中度退化",
+    4: "IV_重度退化",
+    5: "V_失效或近失效",
 }
 
 LEVEL_CENTER_G = {1: 0.05, 2: 0.175, 3: 0.325, 4: 0.50, 5: 0.80}
@@ -42,6 +42,18 @@ COMPONENT_WEIGHTS = {
     "image_quality": 0.25,
     "servo_tracking": 0.25,
 }
+COMPONENT_DISPLAY_NAMES = {
+    "temperature_control": "探测器",
+    "sensitivity": "信号处理机",
+    "image_quality": "缓冲驱动器",
+    "servo_tracking": "伺服控制器",
+}
+METRIC_DISPLAY_NAMES = {
+    "temperature_control": "温控性能",
+    "sensitivity": "灵敏度",
+    "image_quality": "成像质量",
+    "servo_tracking": "伺服跟踪",
+}
 CORE_COMPONENTS = ["sensitivity", "image_quality", "servo_tracking"]
 COOLER_HI_COMPONENTS = {
     "T_stable_K": {"fail": 82.0, "weight": 0.40},
@@ -49,11 +61,11 @@ COOLER_HI_COMPONENTS = {
     "sigma_T_K": {"fail": 2.0, "weight": 0.25},
 }
 HI_DEFINITIONS = {
-    "temperature_control": "HI = 100 * (1 - G), G = 0.40*g(T_stable_K) + 0.35*g(t_cool_hours) + 0.25*g(sigma_T_K), each g normalized from unit initial value to failure threshold.",
-    "sensitivity": "HI = 100 * health_index or 100 * sensitivity_health; degradation G = 1 - HI/100.",
-    "image_quality": "HI = 100 * health_index or 100 * image_quality_health; degradation G = 1 - HI/100.",
-    "servo_tracking": "HI = 100 * (1 - target_degradation), where target_degradation is mapped from normal/mild/moderate/severe state segments.",
-    "system": "System HI = 100 * (1 - fused system degradation), where component degradation is weight-fused and adjusted by subsystem fault-chain rules.",
+    "temperature_control": "探测器-温控性能：HI = 100 * (1 - G)，G 由 T_stable_K、t_cool_hours、sigma_T_K 加权归一化得到。",
+    "sensitivity": "信号处理机-灵敏度：HI = 100 * health_index 或 sensitivity_health，G = 1 - HI/100。",
+    "image_quality": "缓冲驱动器-成像质量：HI = 100 * health_index 或 image_quality_health，G = 1 - HI/100。",
+    "servo_tracking": "伺服控制器-伺服跟踪：HI = 100 * (1 - target_degradation)。",
+    "system": "系统级：由四类设备级指标退化度加权融合，并结合故障链规则得到系统退化度；系统 HI = 100 * (1 - 系统退化度)。",
 }
 
 plt.rcParams["font.sans-serif"] = ["SimHei", "Microsoft YaHei", "Arial Unicode MS", "DejaVu Sans"]
@@ -66,6 +78,18 @@ class ComponentData:
     frame: pd.DataFrame
     feature_cols: list[str]
     baseline_mask: pd.Series
+
+
+def component_display_name(component: str) -> str:
+    return COMPONENT_DISPLAY_NAMES.get(component, component)
+
+
+def metric_display_name(component: str) -> str:
+    return METRIC_DISPLAY_NAMES.get(component, component)
+
+
+def device_metric_label(component: str) -> str:
+    return f"{component_display_name(component)}（{metric_display_name(component)}）"
 
 
 def ensure_dir(path: Path) -> Path:
@@ -398,6 +422,8 @@ def output_health_frame(
 ) -> pd.DataFrame:
     out = df[["unit", "time", "time_norm", "true_degradation", "true_health_index", "true_level", "true_state"]].copy()
     out["component"] = component
+    out["device"] = component_display_name(component)
+    out["indicator"] = metric_display_name(component)
     out["method"] = method
     out["degradation"] = np.clip(degradation, 0.0, 1.0)
     out["health_index"] = 100.0 * (1.0 - out["degradation"])
@@ -561,8 +587,8 @@ def plot_confusion(cm: list[list[int]] | np.ndarray, title: str, path: Path) -> 
     fig, ax = plt.subplots(figsize=(6, 5))
     im = ax.imshow(cm, cmap="Blues")
     ax.set_title(title, fontsize=13, fontweight="bold")
-    ax.set_xlabel("Predicted level")
-    ax.set_ylabel("True level")
+    ax.set_xlabel("预测健康等级")
+    ax.set_ylabel("真实健康等级")
     ax.set_xticks(range(len(labels)), labels)
     ax.set_yticks(range(len(labels)), labels)
     for i in range(cm.shape[0]):
@@ -582,15 +608,39 @@ def plot_component_curves(component_health: pd.DataFrame, method: str, path: Pat
     axes = axes.ravel()
     for ax, component in zip(axes, components):
         one = curves[curves["component"] == component]
-        ax.plot(one["time_norm"], one["degradation"], label="predicted G", lw=2)
-        ax.plot(one["time_norm"], one["true_degradation"], "--", label="true/weak G", lw=2)
-        ax.set_title(component)
-        ax.set_xlabel("Normalized life")
-        ax.set_ylabel("Degradation G")
+        device = component_display_name(component)
+        ax.plot(one["time_norm"], one["degradation"], label=f"预测{device}退化度 G", lw=2)
+        ax.plot(one["time_norm"], one["true_degradation"], "--", label=f"真实/弱标签{device}退化度 G", lw=2)
+        ax.set_title(device)
+        ax.set_xlabel("退化进程")
+        ax.set_ylabel("设备级退化度 G")
         ax.set_ylim(0, 1.02)
         ax.grid(alpha=0.3)
         ax.legend()
-    fig.suptitle(f"{method} subsystem health curves", fontsize=15, fontweight="bold")
+    fig.suptitle(f"{method} 设备级健康退化曲线", fontsize=15, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(path, dpi=220, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_indicator_curves(component_health: pd.DataFrame, method: str, path: Path) -> None:
+    grid = np.linspace(0, 1, 101)
+    curves = component_curves(component_health, grid)
+    components = list(COMPONENT_WEIGHTS)
+    fig, axes = plt.subplots(2, 2, figsize=(14, 9), sharex=True, sharey=True)
+    axes = axes.ravel()
+    for ax, component in zip(axes, components):
+        one = curves[curves["component"] == component]
+        indicator = metric_display_name(component)
+        ax.plot(one["time_norm"], one["degradation"], label=f"预测{indicator}退化度 G", lw=2)
+        ax.plot(one["time_norm"], one["true_degradation"], "--", label=f"真实/弱标签{indicator}退化度 G", lw=2)
+        ax.set_title(indicator)
+        ax.set_xlabel("退化进程")
+        ax.set_ylabel("指标级退化度 G")
+        ax.set_ylim(0, 1.02)
+        ax.grid(alpha=0.3)
+        ax.legend()
+    fig.suptitle(f"{method} 指标级退化曲线", fontsize=15, fontweight="bold")
     fig.tight_layout()
     fig.savefig(path, dpi=220, bbox_inches="tight")
     plt.close(fig)
@@ -600,25 +650,102 @@ def plot_system_curves(system_health: pd.DataFrame, method: str, path: Path) -> 
     fig, axes = plt.subplots(3, 1, figsize=(13, 10), sharex=True)
     x = system_health["time_norm"]
     for col in ["G_temperature_control", "G_sensitivity", "G_image_quality", "G_servo_tracking"]:
-        axes[0].plot(x, system_health[col], label=col.replace("G_", ""))
-    axes[0].set_ylabel("Component G")
+        axes[0].plot(x, system_health[col], label=device_metric_label(col.replace("G_", "")))
+    axes[0].set_ylabel("设备级指标退化度 G")
     axes[0].grid(alpha=0.3)
     axes[0].legend(ncol=2)
-    axes[1].plot(x, system_health["G_system"], label="predicted system G", lw=2)
-    axes[1].plot(x, system_health["true_G_system"], "--", label="true/weak system G", lw=2)
-    axes[1].set_ylabel("System G")
+    axes[1].plot(x, system_health["G_system"], label="预测系统退化度 G", lw=2)
+    axes[1].plot(x, system_health["true_G_system"], "--", label="真实/弱标签系统退化度 G", lw=2)
+    axes[1].set_ylabel("系统退化度 G")
     axes[1].set_ylim(0, 1.02)
     axes[1].grid(alpha=0.3)
     axes[1].legend()
-    axes[2].step(x, system_health["system_level"], where="post", label="predicted level", lw=2)
-    axes[2].step(x, system_health["stable_system_level"], where="post", label="stable level", lw=2)
-    axes[2].step(x, system_health["true_system_level"], "--", where="post", label="true/weak level", lw=2)
-    axes[2].set_xlabel("Normalized life")
-    axes[2].set_ylabel("System level")
+    axes[2].step(x, system_health["system_level"], where="post", label="预测健康等级", lw=2)
+    axes[2].step(x, system_health["stable_system_level"], where="post", label="平滑健康等级", lw=2)
+    axes[2].step(x, system_health["true_system_level"], "--", where="post", label="真实/弱标签健康等级", lw=2)
+    axes[2].set_xlabel("退化进程")
+    axes[2].set_ylabel("系统级健康等级")
     axes[2].set_yticks([1, 2, 3, 4, 5])
+    axes[2].set_yticklabels([LEVEL_NAMES[i].replace("_", " ") for i in range(1, 6)], fontsize=8)
     axes[2].grid(alpha=0.3)
     axes[2].legend()
-    fig.suptitle(f"{method} equipment-level health fusion", fontsize=15, fontweight="bold")
+    fig.suptitle(f"{method} 系统级健康融合结果", fontsize=15, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(path, dpi=220, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_component_hi_curves(component_health: pd.DataFrame, method: str, path: Path) -> None:
+    grid = np.linspace(0, 1, 101)
+    curves = component_curves(component_health, grid)
+    components = list(COMPONENT_WEIGHTS)
+    fig, axes = plt.subplots(2, 2, figsize=(14, 9), sharex=True, sharey=True)
+    axes = axes.ravel()
+    for ax, component in zip(axes, components):
+        one = curves[curves["component"] == component]
+        device = component_display_name(component)
+        ax.plot(one["time_norm"], 100 * (1 - one["degradation"]), label=f"预测{device}健康指数 HI", lw=2)
+        ax.plot(one["time_norm"], 100 * (1 - one["true_degradation"]), "--", label=f"真实/弱标签{device}健康指数 HI", lw=2)
+        ax.set_title(device)
+        ax.set_xlabel("退化进程")
+        ax.set_ylabel("设备级健康指数 HI")
+        ax.set_ylim(-2, 102)
+        ax.grid(alpha=0.3)
+        ax.legend()
+    fig.suptitle(f"{method} 设备级健康指数曲线", fontsize=15, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(path, dpi=220, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_indicator_hi_curves(component_health: pd.DataFrame, method: str, path: Path) -> None:
+    grid = np.linspace(0, 1, 101)
+    curves = component_curves(component_health, grid)
+    components = list(COMPONENT_WEIGHTS)
+    fig, axes = plt.subplots(2, 2, figsize=(14, 9), sharex=True, sharey=True)
+    axes = axes.ravel()
+    for ax, component in zip(axes, components):
+        one = curves[curves["component"] == component]
+        indicator = metric_display_name(component)
+        ax.plot(one["time_norm"], 100 * (1 - one["degradation"]), label=f"预测{indicator}健康指数 HI", lw=2)
+        ax.plot(one["time_norm"], 100 * (1 - one["true_degradation"]), "--", label=f"真实/弱标签{indicator}健康指数 HI", lw=2)
+        ax.set_title(indicator)
+        ax.set_xlabel("退化进程")
+        ax.set_ylabel("指标级健康指数 HI")
+        ax.set_ylim(-2, 102)
+        ax.grid(alpha=0.3)
+        ax.legend()
+    fig.suptitle(f"{method} 指标级健康指数曲线", fontsize=15, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(path, dpi=220, bbox_inches="tight")
+    plt.close(fig)
+
+
+def plot_system_hi_curves(system_health: pd.DataFrame, method: str, path: Path) -> None:
+    fig, axes = plt.subplots(3, 1, figsize=(13, 10), sharex=True)
+    x = system_health["time_norm"]
+    for col in ["G_temperature_control", "G_sensitivity", "G_image_quality", "G_servo_tracking"]:
+        axes[0].plot(x, 100 * (1 - system_health[col]), label=device_metric_label(col.replace("G_", "")))
+    axes[0].set_ylabel("设备级指标健康指数 HI")
+    axes[0].set_ylim(-2, 102)
+    axes[0].grid(alpha=0.3)
+    axes[0].legend(ncol=2)
+    axes[1].plot(x, system_health["HI_system"], label="预测系统健康指数 HI", lw=2)
+    axes[1].plot(x, system_health["true_HI_system"], "--", label="真实/弱标签系统健康指数 HI", lw=2)
+    axes[1].set_ylabel("系统健康指数 HI")
+    axes[1].set_ylim(-2, 102)
+    axes[1].grid(alpha=0.3)
+    axes[1].legend()
+    axes[2].step(x, system_health["system_level"], where="post", label="预测健康等级", lw=2)
+    axes[2].step(x, system_health["stable_system_level"], where="post", label="平滑健康等级", lw=2)
+    axes[2].step(x, system_health["true_system_level"], "--", where="post", label="真实/弱标签健康等级", lw=2)
+    axes[2].set_xlabel("退化进程")
+    axes[2].set_ylabel("系统级健康等级")
+    axes[2].set_yticks([1, 2, 3, 4, 5])
+    axes[2].set_yticklabels([LEVEL_NAMES[i].replace("_", " ") for i in range(1, 6)], fontsize=8)
+    axes[2].grid(alpha=0.3)
+    axes[2].legend()
+    fig.suptitle(f"{method} 系统级健康指数融合结果", fontsize=15, fontweight="bold")
     fig.tight_layout()
     fig.savefig(path, dpi=220, bbox_inches="tight")
     plt.close(fig)
@@ -628,12 +755,12 @@ def write_report(path: Path, title: str, component_metrics: dict, system_metrics
     lines = [
         title,
         "=" * 72,
-        f"Output directory: {output_dir}",
+        f"输出目录: {output_dir}",
         "",
-        "Component metrics:",
+        "设备级/指标级明细:",
         json.dumps(component_metrics, ensure_ascii=False, indent=2),
         "",
-        "System metrics:",
+        "系统级指标:",
         json.dumps(system_metrics, ensure_ascii=False, indent=2),
     ]
     path.write_text("\n".join(lines), encoding="utf-8")

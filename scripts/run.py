@@ -83,8 +83,12 @@ def assessment_metric_files() -> list[Path]:
     ]
     names = {
         "gmm_component_metrics.csv",
+        "gmm_device_metrics.csv",
+        "gmm_indicator_metrics.csv",
         "gmm_system_metrics.csv",
         "hsmm_component_metrics.csv",
+        "hsmm_device_metrics.csv",
+        "hsmm_indicator_metrics.csv",
         "hsmm_system_metrics.csv",
     }
     files: list[Path] = []

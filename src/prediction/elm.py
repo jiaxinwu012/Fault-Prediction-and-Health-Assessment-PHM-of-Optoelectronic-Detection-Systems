@@ -162,7 +162,7 @@ class DatasetConfig:
 DATASET_CONFIGS: dict[str, DatasetConfig] = {
     "sifuqi": DatasetConfig(
         key="sifuqi",
-        display_name="伺服控制精度退化",
+        display_name="指标级：伺服跟踪",
         aliases=("sifuqi", "servo", "伺服机", "伺服控制"),
         root=LOCAL_DATA_ROOT / "sifuqi",
         time_col="timestamp",
@@ -172,7 +172,7 @@ DATASET_CONFIGS: dict[str, DatasetConfig] = {
     ),
     "zhilengji": DatasetConfig(
         key="zhilengji",
-        display_name="制冷机温控性能退化",
+        display_name="指标级：温控性能",
         aliases=("zhilengji", "cooler", "制冷机", "温控"),
         root=LOCAL_DATA_ROOT / "zhilengji",
         time_col="work_cycle",
@@ -182,7 +182,7 @@ DATASET_CONFIGS: dict[str, DatasetConfig] = {
     ),
     "sensitivity": DatasetConfig(
         key="sensitivity",
-        display_name="灵敏度下降",
+        display_name="指标级：灵敏度",
         aliases=("sensitivity", "灵敏度", "灵敏度下降"),
         root=LOCAL_DATA_ROOT / "sensitivity",
         time_col="day",
@@ -192,7 +192,7 @@ DATASET_CONFIGS: dict[str, DatasetConfig] = {
     ),
     "image_quality": DatasetConfig(
         key="image_quality",
-        display_name="图像质量下降",
+        display_name="指标级：成像质量",
         aliases=("image_quality", "image", "图像质量", "图像质量下降"),
         root=LOCAL_DATA_ROOT / "image_quality",
         time_col="day",
@@ -1142,6 +1142,40 @@ def proposed_columns_for_plot(raw: pd.DataFrame, config: DatasetConfig) -> list[
     return numeric[:DATA_VIS_MAX_COLUMNS]
 
 
+ROUTE_ORDER = ["all", "normal", "mild", "moderate", "severe", "degraded", "fault"]
+
+
+def canonical_route(route) -> str:
+    text = str(route).strip()
+    lower = text.lower()
+    for item in ROUTE_ORDER:
+        if lower == item or lower.startswith(f"{item}_"):
+            return item
+    return lower
+
+
+def _route_sort_key(route: str) -> int:
+    route_key = canonical_route(route)
+    try:
+        return ROUTE_ORDER.index(route_key)
+    except ValueError:
+        return len(ROUTE_ORDER)
+
+
+def _sort_routes(df: pd.DataFrame, route_col: str = "route") -> pd.DataFrame:
+    """Sort a DataFrame by the degradation-aware route order."""
+    keys = df[route_col].map(_route_sort_key)
+    return df.assign(_route_sort_key=keys).sort_values(
+        ["_route_sort_key", route_col], kind="stable"
+    ).drop(columns=["_route_sort_key"]).reset_index(drop=True)
+
+
+def iter_routes_sorted(table: pd.DataFrame, route_col: str = "route"):
+    ordered_routes = _sort_routes(table[[route_col]].drop_duplicates(), route_col)[route_col].tolist()
+    for route in ordered_routes:
+        yield route, table.loc[table[route_col].astype(str) == str(route)]
+
+
 def prepare_route_time_table(raw: pd.DataFrame, config: DatasetConfig, columns: list[str]) -> pd.DataFrame:
     if not columns:
         return pd.DataFrame()
@@ -1155,7 +1189,11 @@ def prepare_route_time_table(raw: pd.DataFrame, config: DatasetConfig, columns: 
     data["_time_ratio"] = ((data[config.time_col] - min_t) / denom).fillna(0.0).clip(0.0, 1.0)
     data["_time_bin"] = np.floor(data["_time_ratio"] * (DATA_VIS_TIME_BINS - 1)).astype(int)
     keep = [route_col, "_time_bin", "_time_ratio"] + columns
-    return data[keep].groupby([route_col, "_time_bin"], as_index=False).mean(numeric_only=True).rename(columns={route_col: "route"})
+    result = data[keep].groupby([route_col, "_time_bin"], as_index=False).mean(numeric_only=True).rename(columns={route_col: "route"})
+    # Sort by degradation severity (not alphabetically) so plots show normal→mild→moderate→severe
+    result["_sort_key"] = result["route"].apply(_route_sort_key)
+    result = result.sort_values(["_sort_key", "_time_bin"]).drop(columns=["_sort_key"]).reset_index(drop=True)
+    return result
 
 
 def normalize_series(values: pd.Series) -> pd.Series:
@@ -1167,16 +1205,121 @@ def normalize_series(values: pd.Series) -> pd.Series:
     return (values - min_v) / (max_v - min_v)
 
 
+def display_target_name(name: str) -> str:
+    mapping = {
+        "RUL": "剩余寿命 RUL",
+        "HI": "健康指数 HI",
+        "fault_label": "故障标签",
+    }
+    return mapping.get(str(name), str(name))
+
+
+def display_step_label(step) -> str:
+    text = str(step)
+    if text.startswith("step_"):
+        return f"t+{text.split('_', 1)[1]}"
+    return text if text.startswith("t+") else f"t+{text}"
+
+
+def display_route_label(route) -> str:
+    text = str(route)
+    route_key = canonical_route(text)
+    mapping = {
+        "all": "全部样本",
+        "normal": "正常",
+        "mild": "轻度退化",
+        "moderate": "中度退化",
+        "severe": "重度退化",
+        "degraded": "退化",
+        "fault": "故障",
+        "sensitivity_degradation": "灵敏度退化",
+        "image_quality_degradation": "成像质量退化",
+        "coupled_severe_fault": "复合严重故障",
+        "bad_pixel_degradation": "坏点退化",
+        "mtf_degradation": "MTF 退化",
+        "nonuniformity_degradation": "非均匀性退化",
+    }
+    if route_key in mapping:
+        return mapping[route_key]
+    if text in mapping:
+        return mapping[text]
+    # Generic pattern: xxx_degradation → "xxx 退化"
+    if text.endswith("_degradation"):
+        base = text[: -len("_degradation")].replace("_", " ")
+        return f"{base} 退化"
+    if text.startswith("group_"):
+        return f"仿真组 {text.split('_', 1)[1]}"
+    if text.isdigit():
+        return f"单元 {text}"
+    return text
+
+
+def display_feature_name(name: str) -> str:
+    mapping = {
+        "RUL": "剩余寿命 RUL",
+        "HI": "健康指数 HI",
+        "fault_label": "故障标签",
+        "azimuth_error": "方位跟踪误差",
+        "pitch_error": "俯仰跟踪误差",
+        "azimuth_current": "方位轴电流",
+        "pitch_current": "俯仰轴电流",
+        "temperature": "温度",
+        "vibration": "振动",
+        "mtf": "调制传递函数 MTF",
+        "T_stable_K": "稳态温度",
+        "t_cool_hours": "制冷时间",
+        "sigma_T_K": "温度波动",
+        "avg_detectivity": "平均探测率",
+        "NETD_mK": "噪声等效温差 NETD",
+        "SiTF": "信号传递函数 SiTF",
+        "signal_gain": "信号增益",
+        "read_noise_index": "读出噪声指标",
+        "sensitivity_health": "灵敏度健康指数",
+        "image_quality_health": "成像质量健康指数",
+        "health_index": "健康指数",
+        "physical_degradation_index": "物理退化指数",
+        "MTF50": "MTF50",
+        "MTF_Nyquist": "奈奎斯特 MTF",
+        "mtf_quality": "MTF 质量",
+        "defocus_index": "离焦指标",
+        "low_pass_cutoff_ratio": "低通截止比",
+        "bad_pixel_rate": "坏点率",
+        "random_bad_pixel_rate": "随机坏点率",
+        "cluster_bad_pixel_rate": "簇状坏点率",
+        "row_col_defect_rate": "行列缺陷率",
+        "response_nonuniformity": "响应非均匀性",
+        "PRNU": "光响应非均匀性 PRNU",
+        "DSNU": "暗信号非均匀性 DSNU",
+        "FPN_index": "固定图案噪声指标",
+        "stripe_noise_index": "条纹噪声指标",
+    }
+    text = str(name)
+    if text in mapping:
+        return mapping[text]
+    # Derived feature patterns: apply base mapping to the root column name
+    for suffix, suffix_label in [
+        ("_rolling_mean", "滑动均值"),
+        ("_rolling_std", "滑动标准差"),
+        ("_degradation", "退化度"),
+        ("_ratio", "比例"),
+    ]:
+        if text.endswith(suffix):
+            base = text[: -len(suffix)]
+            base_label = mapping.get(base, base)
+            return f"{base_label}{suffix_label}"
+    return text
+
+
 def plot_confusion_matrix(cm, path: Path, title: str):
     fig, ax = plt.subplots(figsize=(5.8, 4.8))
     im = ax.imshow(cm, cmap="Blues")
     ax.set_title(title, fontsize=14, fontweight="bold")
-    ax.set_xlabel("Predicted")
-    ax.set_ylabel("True")
+    ax.set_xlabel("预测类别")
+    ax.set_ylabel("真实类别")
     ax.set_xticks([0, 1])
     ax.set_yticks([0, 1])
-    ax.set_xticklabels(["Normal", "Fault"])
-    ax.set_yticklabels(["Normal", "Fault"])
+    ax.set_xticklabels(["正常", "故障"])
+    ax.set_yticklabels(["正常", "故障"])
     for i in range(cm.shape[0]):
         for j in range(cm.shape[1]):
             ax.text(j, i, str(cm[i, j]), ha="center", va="center", color="black", fontsize=12)
@@ -1188,13 +1331,13 @@ def plot_confusion_matrix(cm, path: Path, title: str):
 
 def plot_metric_bars(metrics, path: Path, title: str):
     names = [
-        "Accuracy",
-        "Balanced\nAccuracy",
-        "Fault\nPrecision",
-        "Fault\nRecall",
-        "Fault\nF1",
-        "Specificity",
-        "Macro\nF1",
+        "准确率",
+        "平衡\n准确率",
+        "故障\n精确率",
+        "故障\n召回率",
+        "故障\nF1",
+        "特异度",
+        "宏平均\nF1",
     ]
     keys = [
         "accuracy",
@@ -1228,13 +1371,13 @@ def plot_confusion_matrices_by_step(metrics_by_step: dict, path: Path, title: st
         ax = axes[0][idx]
         cm = np.asarray(metrics_by_step[step]["confusion_matrix"])
         im = ax.imshow(cm, cmap="Blues")
-        ax.set_title(f"{step}")
-        ax.set_xlabel("Predicted")
-        ax.set_ylabel("True")
+        ax.set_title(f"预测步长 {display_step_label(step)}")
+        ax.set_xlabel("预测类别")
+        ax.set_ylabel("真实类别")
         ax.set_xticks([0, 1])
         ax.set_yticks([0, 1])
-        ax.set_xticklabels(["Normal", "Fault"])
-        ax.set_yticklabels(["Normal", "Fault"])
+        ax.set_xticklabels(["正常", "故障"])
+        ax.set_yticklabels(["正常", "故障"])
         for i in range(cm.shape[0]):
             for j in range(cm.shape[1]):
                 ax.text(j, i, str(cm[i, j]), ha="center", va="center", color="black", fontsize=11)
@@ -1249,7 +1392,7 @@ def plot_fault_metrics_by_step(metrics_by_step: dict, path: Path, title: str) ->
     if not metrics_by_step:
         return
     metric_keys = ["accuracy", "balanced_accuracy", "fault_precision", "fault_recall", "fault_f1", "specificity", "macro_f1"]
-    labels = ["Accuracy", "Balanced Acc.", "Fault Precision", "Fault Recall", "Fault F1", "Specificity", "Macro F1"]
+    labels = ["准确率", "平衡准确率", "故障精确率", "故障召回率", "故障F1", "特异度", "宏平均F1"]
     steps = list(metrics_by_step.keys())
     x = np.arange(len(steps))
     fig, ax = plt.subplots(figsize=(12.5, 5.2))
@@ -1258,11 +1401,11 @@ def plot_fault_metrics_by_step(metrics_by_step: dict, path: Path, title: str) ->
         vals = [metrics_by_step[step][key] for step in steps]
         ax.plot(x, vals, marker="o", lw=2.0, label=label, color=color)
     ax.set_xticks(x)
-    ax.set_xticklabels(steps)
+    ax.set_xticklabels([display_step_label(step) for step in steps])
     ax.set_ylim(0, 1.05)
     ax.set_title(title, fontsize=15, fontweight="bold")
-    ax.set_xlabel("Forecast Horizon")
-    ax.set_ylabel("Score")
+    ax.set_xlabel("预测步长")
+    ax.set_ylabel("指标得分")
     ax.grid(alpha=0.25)
     ax.legend(ncol=3, fontsize=9)
     fig.tight_layout()
@@ -1278,16 +1421,16 @@ def plot_regression_scatter(y_true, y_pred, path: Path, title: str, ylabel: str)
     min_v = float(min(y_true.min(), y_pred.min()))
     max_v = float(max(y_true.max(), y_pred.max()))
     axes[0].plot([min_v, max_v], [min_v, max_v], "k--", lw=1.5)
-    axes[0].set_xlabel(f"True {ylabel}")
-    axes[0].set_ylabel(f"Predicted {ylabel}")
-    axes[0].set_title("Prediction vs Truth")
+    axes[0].set_xlabel(f"真实{display_target_name(ylabel)}")
+    axes[0].set_ylabel(f"预测{display_target_name(ylabel)}")
+    axes[0].set_title("预测值与真实值对比")
     axes[0].grid(alpha=0.25)
     err = y_pred - y_true
     axes[1].hist(err, bins=36, color="#4C78A8", alpha=0.8, edgecolor="white")
     axes[1].axvline(0, color="#D62728", linestyle="--", lw=1.6)
-    axes[1].set_title(f"Error Distribution, MAE={mean_absolute_error(y_true, y_pred):.3f}")
-    axes[1].set_xlabel("Prediction Error")
-    axes[1].set_ylabel("Count")
+    axes[1].set_title(f"预测误差分布，MAE={mean_absolute_error(y_true, y_pred):.3f}")
+    axes[1].set_xlabel("预测误差")
+    axes[1].set_ylabel("样本数")
     axes[1].grid(alpha=0.25)
     fig.suptitle(title, fontsize=15, fontweight="bold")
     fig.tight_layout()
@@ -1309,16 +1452,17 @@ def plot_dual_target_scatter_error(targets: dict[str, tuple[np.ndarray, np.ndarr
             min_v -= 1.0
             max_v += 1.0
         axes[row][0].plot([min_v, max_v], [min_v, max_v], "k--", lw=1.5)
-        axes[row][0].set_title(f"{target_name}: Prediction vs Truth")
-        axes[row][0].set_xlabel(f"True {target_name}")
-        axes[row][0].set_ylabel(f"Predicted {target_name}")
+        target_label = display_target_name(target_name)
+        axes[row][0].set_title(f"{target_label}：预测值与真实值对比")
+        axes[row][0].set_xlabel(f"真实{target_label}")
+        axes[row][0].set_ylabel(f"预测{target_label}")
         axes[row][0].grid(alpha=0.25)
         err = y_pred - y_true
         axes[row][1].hist(err, bins=36, color="#72B7B2", alpha=0.85, edgecolor="white")
         axes[row][1].axvline(0, color="#E45756", linestyle="--", lw=1.6)
-        axes[row][1].set_title(f"{target_name}: Error Distribution, MAE={mean_absolute_error(y_true, y_pred):.3f}")
-        axes[row][1].set_xlabel("Prediction Error")
-        axes[row][1].set_ylabel("Count")
+        axes[row][1].set_title(f"{target_label}：预测误差分布，MAE={mean_absolute_error(y_true, y_pred):.3f}")
+        axes[row][1].set_xlabel("预测误差")
+        axes[row][1].set_ylabel("样本数")
         axes[row][1].grid(alpha=0.25)
     fig.suptitle(title, fontsize=15, fontweight="bold")
     fig.tight_layout()
@@ -1360,16 +1504,17 @@ def plot_multistep_predictions_original_style(
             min_v -= 1.0
             max_v += 1.0
         ax_scatter.plot([min_v, max_v], [min_v, max_v], "r--", lw=2)
-        ax_scatter.set_xlabel(f"真实{target_name}")
-        ax_scatter.set_ylabel(f"预测{target_name}")
-        ax_scatter.set_title(f"预测值 vs 真实值 (t+{step})")
+        target_label = display_target_name(target_name)
+        ax_scatter.set_xlabel(f"真实{target_label}")
+        ax_scatter.set_ylabel(f"预测{target_label}")
+        ax_scatter.set_title(f"预测值与真实值对比（t+{step}）")
         ax_scatter.grid(True, alpha=0.3)
 
         ax_hist = axes[col_idx][1]
         ax_hist.hist(errors, bins=30, edgecolor="black", alpha=0.7)
         ax_hist.set_xlabel("预测误差")
-        ax_hist.set_ylabel("频数")
-        ax_hist.set_title(f"预测误差分布 (t+{step})")
+        ax_hist.set_ylabel("样本数")
+        ax_hist.set_title(f"预测误差分布（t+{step}）")
         ax_hist.axvline(x=0, color="r", linestyle="--", lw=2)
         ax_hist.grid(True, alpha=0.3)
 
@@ -1410,11 +1555,11 @@ def plot_trajectories(meta: pd.DataFrame, y_true: np.ndarray, y_pred: np.ndarray
     for idx, group in enumerate(groups):
         ax = axes[idx // cols][idx % cols]
         one = work[work["group"] == group].sort_values("time")
-        ax.plot(one["time"], one["true"], color="#222222", lw=1.8, label="True")
-        ax.plot(one["time"], one["pred"], color=palette[idx % len(palette)], lw=1.8, label="Pred")
-        ax.set_title(str(group), fontsize=11, fontweight="bold")
-        ax.set_xlabel("Time / Cycle")
-        ax.set_ylabel(ylabel)
+        ax.plot(one["time"], one["true"], color="#222222", lw=1.8, label="真实值")
+        ax.plot(one["time"], one["pred"], color=palette[idx % len(palette)], lw=1.8, label="预测值")
+        ax.set_title(display_route_label(group), fontsize=11, fontweight="bold")
+        ax.set_xlabel("时间/循环")
+        ax.set_ylabel(display_target_name(ylabel))
         ax.grid(alpha=0.25)
         ax.legend(fontsize=9)
     for idx in range(n, rows * cols):
@@ -1447,11 +1592,12 @@ def plot_dual_target_trajectories(
         for col, group in enumerate(groups):
             ax = axes[row][col]
             one = one_target[one_target["group"] == group].sort_values("time")
-            ax.plot(one["time"], one["true"], color=palette["true"], lw=1.8, label="True")
-            ax.plot(one["time"], one["pred"], color=palette["pred"], lw=1.8, label="Pred")
-            ax.set_title(f"{target_name} - {group}", fontsize=10, fontweight="bold")
-            ax.set_xlabel("Time / Cycle")
-            ax.set_ylabel(target_name)
+            ax.plot(one["time"], one["true"], color=palette["true"], lw=1.8, label="真实值")
+            ax.plot(one["time"], one["pred"], color=palette["pred"], lw=1.8, label="预测值")
+            target_label = display_target_name(target_name)
+            ax.set_title(f"{target_label} - {display_route_label(group)}", fontsize=10, fontweight="bold")
+            ax.set_xlabel("时间/循环")
+            ax.set_ylabel(target_label)
             ax.grid(alpha=0.25)
             if row == 0 and col == 0:
                 ax.legend(fontsize=9)
@@ -1482,17 +1628,19 @@ def plot_mode_prediction_metrics(
     agg = work.groupby("_mode", as_index=False).agg(mae=("_abs_error", "mean"), within_10pct=("_within_10pct", "mean"))
     if agg.empty:
         return
+    agg["_mode_display"] = agg["_mode"].map(display_route_label)
+    agg = _sort_routes(agg, "_mode")
 
     fig, axes = plt.subplots(1, 2, figsize=(13.5, max(4.8, 0.42 * len(agg) + 2.5)))
     colors = ["#4C78A8", "#F58518", "#54A24B", "#E45756", "#72B7B2", "#B279A2", "#FF9DA6"]
-    axes[0].barh(agg["_mode"], agg["mae"], color=colors[: len(agg)], alpha=0.9)
-    axes[0].set_title(f"{target_name} MAE by Mode")
+    axes[0].barh(agg["_mode_display"], agg["mae"], color=colors[: len(agg)], alpha=0.9)
+    axes[0].set_title(f"{display_target_name(target_name)}分模式 MAE")
     axes[0].set_xlabel("MAE")
     axes[0].grid(axis="x", alpha=0.25)
-    axes[1].barh(agg["_mode"], agg["within_10pct"], color=colors[: len(agg)], alpha=0.9)
+    axes[1].barh(agg["_mode_display"], agg["within_10pct"], color=colors[: len(agg)], alpha=0.9)
     axes[1].set_xlim(0, 1.05)
-    axes[1].set_title("Within 10% Error Rate")
-    axes[1].set_xlabel("Rate")
+    axes[1].set_title("10%误差范围内比例")
+    axes[1].set_xlabel("比例")
     axes[1].grid(axis="x", alpha=0.25)
     for ax in axes:
         ax.invert_yaxis()
@@ -1525,14 +1673,17 @@ def plot_dual_target_mode_metrics(
         denom = work["_true"].abs().replace(0, np.nan)
         work["_within_10pct"] = ((work["_abs_error"] / denom) <= 0.1).fillna(False).astype(float)
         agg = work.groupby("_mode", as_index=False).agg(mae=("_abs_error", "mean"), within_10pct=("_within_10pct", "mean"))
-        axes[row][0].barh(agg["_mode"], agg["mae"], color=colors[: len(agg)], alpha=0.9)
-        axes[row][0].set_title(f"{target_name} MAE by Mode")
+        agg["_mode_display"] = agg["_mode"].map(display_route_label)
+        agg = _sort_routes(agg, "_mode")
+        axes[row][0].barh(agg["_mode_display"], agg["mae"], color=colors[: len(agg)], alpha=0.9)
+        target_label = display_target_name(target_name)
+        axes[row][0].set_title(f"{target_label}分模式 MAE")
         axes[row][0].set_xlabel("MAE")
         axes[row][0].grid(axis="x", alpha=0.25)
-        axes[row][1].barh(agg["_mode"], agg["within_10pct"], color=colors[: len(agg)], alpha=0.9)
+        axes[row][1].barh(agg["_mode_display"], agg["within_10pct"], color=colors[: len(agg)], alpha=0.9)
         axes[row][1].set_xlim(0, 1.05)
-        axes[row][1].set_title(f"{target_name} Within 10% Error Rate")
-        axes[row][1].set_xlabel("Rate")
+        axes[row][1].set_title(f"{target_label} 10%误差范围内比例")
+        axes[row][1].set_xlabel("比例")
         axes[row][1].grid(axis="x", alpha=0.25)
         axes[row][0].invert_yaxis()
         axes[row][1].invert_yaxis()
@@ -1552,15 +1703,15 @@ def plot_data_direct_sources(raw: pd.DataFrame, config: DatasetConfig, out_dir: 
     fig, axes = plt.subplots(rows, cols, figsize=(5.2 * cols, 3.4 * rows), squeeze=False)
     for idx, col in enumerate(columns):
         ax = axes[idx // cols][idx % cols]
-        for route, one in table.groupby("route"):
-            ax.plot(one["_time_ratio"], one[col], lw=1.6, label=str(route))
-        ax.set_title(col)
-        ax.set_xlabel("Normalized Time")
+        for route, one in iter_routes_sorted(table):
+            ax.plot(one["_time_ratio"], one[col], lw=1.6, label=display_route_label(route))
+        ax.set_title(display_feature_name(col))
+        ax.set_xlabel("退化进程")
         ax.grid(alpha=0.25)
     for idx in range(len(columns), rows * cols):
         axes[idx // cols][idx % cols].axis("off")
-    axes[0][0].legend(fontsize=8)
-    fig.suptitle(f"{config.display_name} Direct/Input Indicators by Route", fontsize=15, fontweight="bold")
+    axes[0][0].legend(fontsize=8, title="路径/模式")
+    fig.suptitle(f"{config.display_name} 输入指标变化", fontsize=15, fontweight="bold")
     fig.tight_layout()
     path = out_dir / f"figure_1_{config.key}_direct_sources_by_route.png"
     fig.savefig(path, dpi=220, bbox_inches="tight")
@@ -1580,13 +1731,13 @@ def plot_data_derived_outputs(raw: pd.DataFrame, rul: pd.Series, hi: pd.Series, 
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.6), squeeze=False)
     for idx, col in enumerate(columns):
         ax = axes[0][idx]
-        for route, one in table.groupby("route"):
-            ax.plot(one["_time_ratio"], one[col], lw=1.8, label=str(route))
-        ax.set_title(col)
-        ax.set_xlabel("Normalized Time")
+        for route, one in iter_routes_sorted(table):
+            ax.plot(one["_time_ratio"], one[col], lw=1.8, label=display_route_label(route))
+        ax.set_title(display_feature_name(col))
+        ax.set_xlabel("退化进程")
         ax.grid(alpha=0.25)
-    axes[0][0].legend(fontsize=8)
-    fig.suptitle(f"{config.display_name} Derived Prediction Targets by Route", fontsize=15, fontweight="bold")
+    axes[0][0].legend(fontsize=8, title="路径/模式")
+    fig.suptitle(f"{config.display_name} 预测目标变化", fontsize=15, fontweight="bold")
     fig.tight_layout()
     path = out_dir / f"figure_2_{config.key}_derived_outputs_by_route.png"
     fig.savefig(path, dpi=220, bbox_inches="tight")
@@ -1600,14 +1751,14 @@ def plot_data_route_process(raw: pd.DataFrame, config: DatasetConfig, out_dir: P
     if table.empty:
         return []
     fig, ax = plt.subplots(figsize=(11.5, 5.2))
-    for route, one in table.groupby("route"):
+    for route, one in iter_routes_sorted(table):
         norm = pd.concat([normalize_series(one[col]) for col in columns], axis=1).mean(axis=1)
-        ax.plot(one["_time_ratio"], norm, lw=2.0, label=str(route))
-    ax.set_title(f"{config.display_name} Route Indicator Process")
-    ax.set_xlabel("Normalized Time")
-    ax.set_ylabel("Mean Normalized Indicator")
+        ax.plot(one["_time_ratio"], norm, lw=2.0, label=display_route_label(route))
+    ax.set_title(f"{config.display_name} 指标退化过程")
+    ax.set_xlabel("退化进程")
+    ax.set_ylabel("平均归一化指标")
     ax.grid(alpha=0.25)
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=8, title="路径/模式")
     fig.tight_layout()
     path = out_dir / f"figure_3_{config.key}_route_indicators_process.png"
     fig.savefig(path, dpi=220, bbox_inches="tight")
@@ -1620,14 +1771,17 @@ def plot_data_final_route_indicators(raw: pd.DataFrame, config: DatasetConfig, o
     table = prepare_route_time_table(raw, config, columns)
     if table.empty:
         return []
-    final = table.sort_values("_time_ratio").groupby("route", as_index=False).tail(1)
+    final = table.sort_values("_time_ratio").groupby("route", sort=False, as_index=False).tail(1)
+    final = _sort_routes(final, "route")
     plot_data = final.set_index("route")[columns].apply(normalize_series)
     fig, ax = plt.subplots(figsize=(12, max(4.8, 0.55 * len(plot_data) + 2.5)))
+    plot_data = plot_data.rename(columns={col: display_feature_name(col) for col in plot_data.columns})
+    plot_data.index = [display_route_label(idx) for idx in plot_data.index]
     plot_data.plot(kind="barh", ax=ax, width=0.82)
-    ax.set_title(f"{config.display_name} Final Route Indicators")
-    ax.set_xlabel("Normalized Final Value")
+    ax.set_title(f"{config.display_name} 末端指标对比")
+    ax.set_xlabel("归一化末端值")
     ax.grid(axis="x", alpha=0.25)
-    ax.legend(fontsize=8, ncol=2)
+    ax.legend(fontsize=8, ncol=2, title="指标")
     fig.tight_layout()
     path = out_dir / f"figure_4_{config.key}_final_route_indicators.png"
     fig.savefig(path, dpi=220, bbox_inches="tight")
@@ -1642,14 +1796,14 @@ def plot_data_overall_degradation(raw: pd.DataFrame, hi: pd.Series, config: Data
     if table.empty:
         return []
     fig, ax = plt.subplots(figsize=(11.5, 5.2))
-    for route, one in table.groupby("route"):
-        ax.plot(one["_time_ratio"], one["_overall_degradation"], lw=2.0, label=str(route))
-    ax.set_title(f"{config.display_name} Overall Degradation Index")
-    ax.set_xlabel("Normalized Time")
-    ax.set_ylabel("1 - HI")
+    for route, one in iter_routes_sorted(table):
+        ax.plot(one["_time_ratio"], one["_overall_degradation"], lw=2.0, label=display_route_label(route))
+    ax.set_title(f"{config.display_name} 综合退化指数")
+    ax.set_xlabel("退化进程")
+    ax.set_ylabel("退化指数 1 - HI")
     ax.set_ylim(-0.04, 1.04)
     ax.grid(alpha=0.25)
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=8, title="路径/模式")
     fig.tight_layout()
     path = out_dir / f"figure_5_{config.key}_overall_degradation_index.png"
     fig.savefig(path, dpi=220, bbox_inches="tight")
@@ -1702,7 +1856,7 @@ def run_dense_single_unit_demo(
     dense_features = dense_pre.build_features(dense_raw, config)
     for col in preprocessor.feature_columns:
         if col not in dense_features.columns:
-            dense_features[col] = np.nan
+            dense_features[col] = 0.0
     dense_features = dense_features[preprocessor.feature_columns]
 
     dense_x, dense_rul_y, dense_future_meta = make_future_targets(dense_features, dense_raw, dense_rul, config, FUTURE_STEPS)
@@ -1741,14 +1895,14 @@ def run_dense_single_unit_demo(
     plot_confusion_matrices_by_step(
         dense_fault_metrics,
         dense_dir / dense_cm_name,
-        f"{config.display_name} Dense Fault Forecast Confusion Matrices",
+        f"{config.display_name} 密集样本故障预测混淆矩阵",
     )
     created.append(f"dense_single_unit_demo/{dense_cm_name}")
     dense_metrics_name = f"dense_ELM_{dataset_key}_fault_metrics_by_step.png"
     plot_fault_metrics_by_step(
         dense_fault_metrics,
         dense_dir / dense_metrics_name,
-        f"{config.display_name} Dense Fault Metrics by Horizon",
+        f"{config.display_name} 密集样本故障预测分步指标",
     )
     created.append(f"dense_single_unit_demo/{dense_metrics_name}")
     dense_fault_table.to_csv(dense_dir / f"dense_ELM_{dataset_key}_fault_future_predictions.csv", index=False, encoding="utf-8-sig")
@@ -1789,7 +1943,7 @@ def run_dense_single_unit_demo(
     plot_dual_target_scatter_error(
         dense_primary_targets,
         dense_dir / dense_scatter_name,
-        f"{config.display_name} Dense RUL and HI Prediction Scatter/Error, t+{FUTURE_STEPS[0]}",
+        f"{config.display_name} 密集样本 RUL 与 HI 预测误差，t+{FUTURE_STEPS[0]}",
     )
     created.append(f"dense_single_unit_demo/{dense_scatter_name}")
     dense_trajectory_name = "dense_elm_rul_hi_prediction_trajectories.png"
@@ -1797,7 +1951,7 @@ def run_dense_single_unit_demo(
         dense_future_meta,
         dense_primary_targets,
         dense_dir / dense_trajectory_name,
-        f"{config.display_name} Dense Representative RUL and HI Trajectories, t+{FUTURE_STEPS[0]}",
+        f"{config.display_name} 密集样本 RUL 与 HI 代表性预测轨迹，t+{FUTURE_STEPS[0]}",
     )
     created.append(f"dense_single_unit_demo/{dense_trajectory_name}")
     dense_mode_name = "dense_elm_rul_hi_prediction_mode_metrics.png"
@@ -1805,7 +1959,7 @@ def run_dense_single_unit_demo(
         dense_future_meta,
         dense_primary_targets,
         dense_dir / dense_mode_name,
-        f"{config.display_name} Dense RUL and HI Metrics by Mode, t+{FUTURE_STEPS[0]}",
+        f"{config.display_name} 密集样本 RUL 与 HI 分模式指标，t+{FUTURE_STEPS[0]}",
     )
     created.append(f"dense_single_unit_demo/{dense_mode_name}")
     save_json(
@@ -1836,9 +1990,21 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
 
     raw, fault, rul, hi, meta = load_dataset(dataset_key, requested_name)
     raw = raw.sort_values([config.group_col, config.time_col]).reset_index(drop=True) if config.group_col in raw.columns else raw.reset_index(drop=True)
-    fault = pd.Series(fault).reset_index(drop=True)
-    rul = pd.Series(rul).astype(float).reset_index(drop=True)
-    hi = pd.Series(hi).astype(float).reset_index(drop=True)
+    # Extract targets from the sorted raw DataFrame to avoid index misalignment.
+    # The old code used fault/rul/hi from before the re-sort, causing RUL and HI
+    # values to be assigned to wrong degradation levels (e.g. normal showing RUL≈0).
+    rul = raw["RUL"].astype(float)
+    hi = raw["HI"].astype(float)
+    if "binary_label" in raw.columns:
+        fault = raw["binary_label"].astype(int)
+    elif dataset_key == "sifuqi":
+        fault = (raw["HI"] <= SERVO_WARNING_HI_THRESHOLD).astype(int)
+    elif dataset_key == "zhilengji":
+        fault = (raw["HI"] <= COOLER_WARNING_HI_THRESHOLD).astype(int)
+    elif dataset_key == "cmapss":
+        fault = (raw["RUL"] <= FAULT_RUL_THRESHOLD).astype(int)
+    else:
+        fault = pd.Series(0, index=raw.index, dtype=int)
 
     preprocessor = TabularPreprocessor(proposed_features_only=PROPOSED_FEATURES_ONLY)
     features = preprocessor.build_features(raw, config)
@@ -1932,14 +2098,14 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     plot_confusion_matrices_by_step(
         fault_prediction_metrics,
         out_dir / fault_cm_name,
-        f"{config.display_name} Fault Forecast Confusion Matrices",
+        f"{config.display_name} 故障预测混淆矩阵",
     )
     created_plot_files.append(fault_cm_name)
     fault_metrics_name = f"ELM_{dataset_key}_fault_metrics_by_step.png"
     plot_fault_metrics_by_step(
         fault_prediction_metrics,
         out_dir / fault_metrics_name,
-        f"{config.display_name} Fault Forecast Metrics by Horizon",
+        f"{config.display_name} 故障预测分步指标",
     )
     created_plot_files.append(fault_metrics_name)
     fault_prediction_table.to_csv(out_dir / f"ELM_{dataset_key}_fault_future_predictions.csv", index=False, encoding="utf-8-sig")
@@ -1986,7 +2152,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     plot_dual_target_scatter_error(
         primary_targets,
         out_dir / paired_scatter_name,
-        f"{config.display_name} RUL and HI Prediction Scatter/Error, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 预测误差，t+{primary_step}",
     )
     created_plot_files.append(paired_scatter_name)
     paired_trajectory_name = "elm_rul_hi_prediction_trajectories.png"
@@ -1994,7 +2160,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         future_meta.iloc[test_idx].reset_index(drop=True),
         primary_targets,
         out_dir / paired_trajectory_name,
-        f"{config.display_name} Representative RUL and HI Prediction Trajectories, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 代表性预测轨迹，t+{primary_step}",
     )
     created_plot_files.append(paired_trajectory_name)
     paired_mode_name = "elm_rul_hi_prediction_mode_metrics.png"
@@ -2002,7 +2168,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         future_meta.iloc[test_idx].reset_index(drop=True),
         primary_targets,
         out_dir / paired_mode_name,
-        f"{config.display_name} RUL and HI Prediction Metrics by Mode, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 分模式预测指标，t+{primary_step}",
     )
     created_plot_files.append(paired_mode_name)
 

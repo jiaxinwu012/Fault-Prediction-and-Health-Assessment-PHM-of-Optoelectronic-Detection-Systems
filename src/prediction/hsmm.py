@@ -565,12 +565,12 @@ def plot_confusion_matrix(cm, path: Path, title: str):
     fig, ax = plt.subplots(figsize=(5.8, 4.8))
     im = ax.imshow(cm, cmap="Oranges")
     ax.set_title(title, fontsize=14, fontweight="bold")
-    ax.set_xlabel("Predicted")
-    ax.set_ylabel("True")
+    ax.set_xlabel("预测类别")
+    ax.set_ylabel("真实类别")
     ax.set_xticks([0, 1])
     ax.set_yticks([0, 1])
-    ax.set_xticklabels(["Normal", "Fault"])
-    ax.set_yticklabels(["Normal", "Fault"])
+    ax.set_xticklabels(["正常", "故障"])
+    ax.set_yticklabels(["正常", "故障"])
     for i in range(cm.shape[0]):
         for j in range(cm.shape[1]):
             ax.text(j, i, str(cm[i, j]), ha="center", va="center", fontsize=12)
@@ -581,8 +581,9 @@ def plot_confusion_matrix(cm, path: Path, title: str):
 
 
 def plot_metric_bars(metrics, path: Path, title: str):
-    names = ["accuracy", "precision", "recall", "f1"]
-    values = [metrics[name] for name in names]
+    keys = ["accuracy", "precision", "recall", "f1"]
+    names = ["准确率", "精确率", "召回率", "F1"]
+    values = [metrics[name] for name in keys]
     fig, ax = plt.subplots(figsize=(7.5, 4.6))
     colors = ["#F2994A", "#2D9CDB", "#27AE60", "#EB5757"]
     ax.bar(names, values, color=colors, alpha=0.9)
@@ -599,11 +600,11 @@ def plot_metric_bars(metrics, path: Path, title: str):
 def plot_state_distribution(states_true, states_pred, n_states, path: Path, title: str):
     fig, ax = plt.subplots(figsize=(8.6, 4.8))
     bins = np.arange(n_states + 1) - 0.5
-    ax.hist(states_true, bins=bins, alpha=0.65, label="Target state", color="#2D9CDB")
-    ax.hist(states_pred, bins=bins, alpha=0.65, label="HSMM predicted state", color="#F2994A")
+    ax.hist(states_true, bins=bins, alpha=0.65, label="目标状态", color="#2D9CDB")
+    ax.hist(states_pred, bins=bins, alpha=0.65, label="HSMM 预测状态", color="#F2994A")
     ax.set_xticks(range(n_states))
-    ax.set_xlabel("Hidden Health State")
-    ax.set_ylabel("Sequence Count")
+    ax.set_xlabel("隐健康状态")
+    ax.set_ylabel("序列数")
     ax.set_title(title, fontsize=14, fontweight="bold")
     ax.legend()
     ax.grid(axis="y", alpha=0.25)
@@ -616,8 +617,8 @@ def plot_transition_matrix(matrix, path: Path, title: str):
     fig, ax = plt.subplots(figsize=(6.2, 5.2))
     im = ax.imshow(matrix, cmap="YlOrRd", vmin=0, vmax=max(0.01, matrix.max()))
     ax.set_title(title, fontsize=14, fontweight="bold")
-    ax.set_xlabel("Next State")
-    ax.set_ylabel("Current State")
+    ax.set_xlabel("下一状态")
+    ax.set_ylabel("当前状态")
     ax.set_xticks(range(matrix.shape[0]))
     ax.set_yticks(range(matrix.shape[0]))
     for i in range(matrix.shape[0]):
@@ -638,15 +639,15 @@ def plot_regression_scatter(y_true, y_pred, path: Path, title: str, ylabel: str)
     min_v = float(min(y_true.min(), y_pred.min()))
     max_v = float(max(y_true.max(), y_pred.max()))
     axes[0].plot([min_v, max_v], [min_v, max_v], "k--", lw=1.5)
-    axes[0].set_xlabel(f"True {ylabel}")
-    axes[0].set_ylabel(f"Predicted {ylabel}")
-    axes[0].set_title("HSMM Prediction vs Truth")
+    axes[0].set_xlabel(f"真实{elm_core.display_target_name(ylabel)}")
+    axes[0].set_ylabel(f"预测{elm_core.display_target_name(ylabel)}")
+    axes[0].set_title("HSMM 预测值与真实值对比")
     axes[0].grid(alpha=0.25)
     axes[1].hist(err, bins=38, color="#4C78A8", alpha=0.82, edgecolor="white")
     axes[1].axvline(0, color="#EB5757", linestyle="--", lw=1.6)
-    axes[1].set_xlabel("Prediction Error")
-    axes[1].set_ylabel("Count")
-    axes[1].set_title(f"Residuals: MAE={mean_absolute_error(y_true, y_pred):.3f}, RMSE={rmse(y_true, y_pred):.3f}")
+    axes[1].set_xlabel("预测误差")
+    axes[1].set_ylabel("样本数")
+    axes[1].set_title(f"残差分布：MAE={mean_absolute_error(y_true, y_pred):.3f}, RMSE={rmse(y_true, y_pred):.3f}")
     axes[1].grid(alpha=0.25)
     fig.suptitle(title, fontsize=15, fontweight="bold")
     fig.tight_layout()
@@ -668,11 +669,11 @@ def plot_trajectories(meta: pd.DataFrame, y_true, y_pred, path: Path, title: str
     for idx, group in enumerate(groups):
         ax = axes[idx // cols][idx % cols]
         one = work[work["group"] == group].sort_values("time")
-        ax.plot(one["time"], one["true"], color="#222222", lw=1.8, label="True")
-        ax.plot(one["time"], one["pred"], color=palette[idx % len(palette)], lw=1.8, label="HSMM")
-        ax.set_title(str(group), fontsize=11, fontweight="bold")
-        ax.set_xlabel("Time / Cycle")
-        ax.set_ylabel(ylabel)
+        ax.plot(one["time"], one["true"], color="#222222", lw=1.8, label="真实值")
+        ax.plot(one["time"], one["pred"], color=palette[idx % len(palette)], lw=1.8, label="HSMM 预测值")
+        ax.set_title(elm_core.display_route_label(group), fontsize=11, fontweight="bold")
+        ax.set_xlabel("时间/循环")
+        ax.set_ylabel(elm_core.display_target_name(ylabel))
         ax.grid(alpha=0.25)
         ax.legend(fontsize=9)
     for idx in range(len(groups), rows * cols):
@@ -691,11 +692,11 @@ def plot_state_path(paths: list[np.ndarray], meta: pd.DataFrame, path: Path, tit
     for idx, group in enumerate(groups):
         first_idx = int(meta.index[meta["group"] == group][0])
         axes[idx][0].step(range(len(paths[first_idx])), paths[first_idx], where="post", color="#F2994A", lw=2)
-        axes[idx][0].set_title(f"{group}", fontsize=10, fontweight="bold")
-        axes[idx][0].set_ylabel("State")
+        axes[idx][0].set_title(elm_core.display_route_label(group), fontsize=10, fontweight="bold")
+        axes[idx][0].set_ylabel("状态")
         axes[idx][0].set_yticks(range(n_states))
         axes[idx][0].grid(alpha=0.25)
-    axes[-1][0].set_xlabel("Window Time Index")
+    axes[-1][0].set_xlabel("窗口时间索引")
     fig.suptitle(title, fontsize=15, fontweight="bold")
     fig.tight_layout()
     fig.savefig(path, dpi=220, bbox_inches="tight")
@@ -738,7 +739,7 @@ def run_hsmm_dense_single_unit_demo(
     dense_features = dense_pre.build_features(dense_raw, config)
     for col in preprocessor.feature_columns:
         if col not in dense_features.columns:
-            dense_features[col] = np.nan
+            dense_features[col] = 0.0
     dense_features = dense_features[preprocessor.feature_columns]
 
     x_dense, dense_states, dense_fault_y, dense_rul_y, dense_hi_y, dense_meta = make_hsmm_sequences(
@@ -784,14 +785,14 @@ def run_hsmm_dense_single_unit_demo(
     plot_confusion_matrices_by_step(
         dense_fault_metrics,
         dense_dir / dense_cm_name,
-        f"{config.display_name} Dense Fault Forecast Confusion Matrices",
+        f"{config.display_name} 密集样本 HSMM 故障预测混淆矩阵",
     )
     created.append(f"dense_single_unit_demo/{dense_cm_name}")
     dense_metrics_name = f"dense_HSMM_{dataset_key}_fault_metrics_by_step.png"
     plot_fault_metrics_by_step(
         dense_fault_metrics,
         dense_dir / dense_metrics_name,
-        f"{config.display_name} Dense Fault Metrics by Horizon",
+        f"{config.display_name} 密集样本 HSMM 故障预测分步指标",
     )
     created.append(f"dense_single_unit_demo/{dense_metrics_name}")
     dense_fault_table.to_csv(dense_dir / f"dense_HSMM_{dataset_key}_fault_future_predictions.csv", index=False, encoding="utf-8-sig")
@@ -830,7 +831,7 @@ def run_hsmm_dense_single_unit_demo(
     elm_core.plot_dual_target_scatter_error(
         dense_primary_targets,
         dense_dir / dense_scatter_name,
-        f"{config.display_name} Dense RUL and HI Prediction Scatter/Error, t+{FUTURE_STEPS[0]}",
+        f"{config.display_name} 密集样本 RUL 与 HI 预测误差，t+{FUTURE_STEPS[0]}",
     )
     created.append(f"dense_single_unit_demo/{dense_scatter_name}")
     dense_trajectory_name = "dense_hsmm_rul_hi_prediction_trajectories.png"
@@ -838,11 +839,11 @@ def run_hsmm_dense_single_unit_demo(
         dense_meta,
         dense_primary_targets,
         dense_dir / dense_trajectory_name,
-        f"{config.display_name} Dense Representative RUL and HI Trajectories, t+{FUTURE_STEPS[0]}",
+        f"{config.display_name} 密集样本 RUL 与 HI 代表性预测轨迹，t+{FUTURE_STEPS[0]}",
     )
     created.append(f"dense_single_unit_demo/{dense_trajectory_name}")
     dense_state_name = f"dense_HSMM_{dataset_key}_state_paths.png"
-    plot_state_path(dense_paths, dense_meta.reset_index(drop=True), dense_dir / dense_state_name, f"{config.display_name} Dense Representative Hidden State Paths", n_states)
+    plot_state_path(dense_paths, dense_meta.reset_index(drop=True), dense_dir / dense_state_name, f"{config.display_name} 密集样本代表性隐状态路径", n_states)
     created.append(f"dense_single_unit_demo/{dense_state_name}")
 
     save_json(
@@ -992,25 +993,25 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     plot_confusion_matrices_by_step(
         fault_prediction_metrics,
         out_dir / fault_cm_name,
-        f"{config.display_name} Fault Forecast Confusion Matrices",
+        f"{config.display_name} HSMM 故障预测混淆矩阵",
     )
     created_plot_files.append(fault_cm_name)
     fault_metrics_name = f"HSMM_{dataset_key}_fault_metrics_by_step.png"
     plot_fault_metrics_by_step(
         fault_prediction_metrics,
         out_dir / fault_metrics_name,
-        f"{config.display_name} Fault Forecast Metrics by Horizon",
+        f"{config.display_name} HSMM 故障预测分步指标",
     )
     created_plot_files.append(fault_metrics_name)
 
     state_dist_name = f"HSMM_{dataset_key}_state_distribution.png"
-    plot_state_distribution(states_test[:, -1], pred_states, n_states, out_dir / state_dist_name, f"{config.display_name} Hidden State Distribution")
+    plot_state_distribution(states_test[:, -1], pred_states, n_states, out_dir / state_dist_name, f"{config.display_name} 隐健康状态分布")
     created_plot_files.append(state_dist_name)
     transition_name = f"HSMM_{dataset_key}_transition_matrix.png"
-    plot_transition_matrix(model.transition_, out_dir / transition_name, f"{config.display_name} HSMM Transition Matrix")
+    plot_transition_matrix(model.transition_, out_dir / transition_name, f"{config.display_name} HSMM 状态转移矩阵")
     created_plot_files.append(transition_name)
     state_path_name = f"HSMM_{dataset_key}_state_paths.png"
-    plot_state_path(pred_paths, meta_test, out_dir / state_path_name, f"{config.display_name} Representative Hidden State Paths", n_states)
+    plot_state_path(pred_paths, meta_test, out_dir / state_path_name, f"{config.display_name} 代表性隐状态路径")
     created_plot_files.append(state_path_name)
 
     rul_pred = np.clip(rul_pred, 0.0, float(np.nanmax(rul)))
@@ -1054,7 +1055,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
             y_true[:, 0],
             y_pred[:, 0],
             out_dir / scatter_name,
-            f"{config.display_name} HSMM {target_name} Prediction, t+{FUTURE_STEPS[0]}",
+            f"{config.display_name} HSMM {target_name} 预测误差，t+{FUTURE_STEPS[0]}",
             target_name,
         )
         created_plot_files.append(scatter_name)
@@ -1065,7 +1066,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
             y_true[:, 0],
             y_pred[:, 0],
             out_dir / trajectory_name,
-            f"{config.display_name} HSMM {target_name} Representative Trajectories, t+{FUTURE_STEPS[0]}",
+            f"{config.display_name} HSMM {target_name} 代表性预测轨迹，t+{FUTURE_STEPS[0]}",
             target_name,
         )
         created_plot_files.append(trajectory_name)
@@ -1079,7 +1080,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     elm_core.plot_dual_target_scatter_error(
         primary_targets,
         out_dir / paired_scatter_name,
-        f"{config.display_name} RUL and HI Prediction Scatter/Error, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 预测误差，t+{primary_step}",
     )
     created_plot_files.append(paired_scatter_name)
     paired_trajectory_name = "hsmm_rul_hi_prediction_trajectories.png"
@@ -1087,7 +1088,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         meta_test,
         primary_targets,
         out_dir / paired_trajectory_name,
-        f"{config.display_name} Representative RUL and HI Prediction Trajectories, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 代表性预测轨迹，t+{primary_step}",
     )
     created_plot_files.append(paired_trajectory_name)
     paired_mode_name = "hsmm_rul_hi_prediction_mode_metrics.png"
@@ -1095,7 +1096,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         meta_test,
         primary_targets,
         out_dir / paired_mode_name,
-        f"{config.display_name} RUL and HI Prediction Metrics by Mode, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 分模式预测指标，t+{primary_step}",
     )
     created_plot_files.append(paired_mode_name)
 

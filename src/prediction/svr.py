@@ -85,12 +85,12 @@ def plot_confusion_matrix(cm: np.ndarray, path: Path, title: str) -> None:
     fig, ax = plt.subplots(figsize=(5.8, 4.8))
     im = ax.imshow(cm, cmap="Purples")
     ax.set_title(title, fontsize=14, fontweight="bold")
-    ax.set_xlabel("Predicted")
-    ax.set_ylabel("True")
+    ax.set_xlabel("预测类别")
+    ax.set_ylabel("真实类别")
     ax.set_xticks([0, 1])
     ax.set_yticks([0, 1])
-    ax.set_xticklabels(["Normal", "Fault"])
-    ax.set_yticklabels(["Normal", "Fault"])
+    ax.set_xticklabels(["正常", "故障"])
+    ax.set_yticklabels(["正常", "故障"])
     for i in range(cm.shape[0]):
         for j in range(cm.shape[1]):
             ax.text(j, i, str(cm[i, j]), ha="center", va="center", fontsize=12)
@@ -101,8 +101,9 @@ def plot_confusion_matrix(cm: np.ndarray, path: Path, title: str) -> None:
 
 
 def plot_metric_bars(metrics: dict, path: Path, title: str) -> None:
-    names = ["accuracy", "precision", "recall", "f1"]
-    values = [metrics[name] for name in names]
+    keys = ["accuracy", "precision", "recall", "f1"]
+    names = ["准确率", "精确率", "召回率", "F1"]
+    values = [metrics[name] for name in keys]
     fig, ax = plt.subplots(figsize=(7.5, 4.6))
     colors = ["#7E57C2", "#26A69A", "#F2C94C", "#EB5757"]
     ax.bar(names, values, color=colors, alpha=0.9)
@@ -120,21 +121,21 @@ def plot_fault_scores(scores: np.ndarray, y_true: np.ndarray, threshold: float, 
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.8))
     normal_scores = scores[y_true == 0]
     fault_scores = scores[y_true == 1]
-    axes[0].hist(normal_scores, bins=35, alpha=0.72, color="#2F80ED", label="Normal")
-    axes[0].hist(fault_scores, bins=35, alpha=0.72, color="#EB5757", label="Fault")
-    axes[0].axvline(threshold, color="#111111", linestyle="--", lw=1.8, label=f"Threshold={threshold:.3f}")
-    axes[0].set_xlabel("SVR Fault Score")
-    axes[0].set_ylabel("Count")
-    axes[0].set_title("Fault Score Distribution")
+    axes[0].hist(normal_scores, bins=35, alpha=0.72, color="#2F80ED", label="正常")
+    axes[0].hist(fault_scores, bins=35, alpha=0.72, color="#EB5757", label="故障")
+    axes[0].axvline(threshold, color="#111111", linestyle="--", lw=1.8, label=f"阈值={threshold:.3f}")
+    axes[0].set_xlabel("SVR 故障得分")
+    axes[0].set_ylabel("样本数")
+    axes[0].set_title("故障得分分布")
     axes[0].legend()
     axes[0].grid(alpha=0.22)
 
     order = np.argsort(scores)
     axes[1].scatter(np.arange(len(scores)), scores[order], c=y_true[order], cmap="coolwarm", s=9, alpha=0.7)
     axes[1].axhline(threshold, color="#111111", linestyle="--", lw=1.8)
-    axes[1].set_xlabel("Sorted Samples")
-    axes[1].set_ylabel("SVR Fault Score")
-    axes[1].set_title("Score Separation")
+    axes[1].set_xlabel("排序样本")
+    axes[1].set_ylabel("SVR 故障得分")
+    axes[1].set_title("故障得分区分效果")
     axes[1].grid(alpha=0.22)
     fig.suptitle(title, fontsize=15, fontweight="bold")
     fig.tight_layout()
@@ -152,20 +153,20 @@ def plot_svr_scatter_error(y_true, y_pred, epsilon: float, path: Path, title: st
     min_v = float(min(y_true.min(), y_pred.min()))
     max_v = float(max(y_true.max(), y_pred.max()))
     xs = np.linspace(min_v, max_v, 100)
-    axes[0].plot(xs, xs, color="#111111", linestyle="--", lw=1.5, label="Ideal")
-    axes[0].fill_between(xs, xs - epsilon, xs + epsilon, color="#7E57C2", alpha=0.12, label=f"epsilon band ±{epsilon}")
-    axes[0].set_xlabel(f"True {ylabel}")
-    axes[0].set_ylabel(f"Predicted {ylabel}")
-    axes[0].set_title("SVR Prediction vs Truth")
+    axes[0].plot(xs, xs, color="#111111", linestyle="--", lw=1.5, label="理想预测")
+    axes[0].fill_between(xs, xs - epsilon, xs + epsilon, color="#7E57C2", alpha=0.12, label=f"不敏感区间 ±{epsilon}")
+    axes[0].set_xlabel(f"真实{elm_core.display_target_name(ylabel)}")
+    axes[0].set_ylabel(f"预测{elm_core.display_target_name(ylabel)}")
+    axes[0].set_title("SVR 预测值与真实值对比")
     axes[0].legend()
     axes[0].grid(alpha=0.25)
 
     axes[1].hist(err, bins=38, color="#4C78A8", alpha=0.82, edgecolor="white")
     axes[1].axvline(0, color="#111111", linestyle="--", lw=1.6)
-    axes[1].axvspan(-epsilon, epsilon, color="#7E57C2", alpha=0.14, label="epsilon-insensitive zone")
-    axes[1].set_xlabel("Prediction Error")
-    axes[1].set_ylabel("Count")
-    axes[1].set_title(f"Residuals: MAE={mean_absolute_error(y_true, y_pred):.3f}, RMSE={rmse(y_true, y_pred):.3f}")
+    axes[1].axvspan(-epsilon, epsilon, color="#7E57C2", alpha=0.14, label="不敏感损失区间")
+    axes[1].set_xlabel("预测误差")
+    axes[1].set_ylabel("样本数")
+    axes[1].set_title(f"残差分布：MAE={mean_absolute_error(y_true, y_pred):.3f}, RMSE={rmse(y_true, y_pred):.3f}")
     axes[1].legend()
     axes[1].grid(alpha=0.25)
 
@@ -189,11 +190,11 @@ def plot_trajectories(meta: pd.DataFrame, y_true: np.ndarray, y_pred: np.ndarray
     for idx, group in enumerate(groups):
         ax = axes[idx // cols][idx % cols]
         one = work[work["group"] == group].sort_values("time")
-        ax.plot(one["time"], one["true"], color="#222222", lw=1.8, label="True")
-        ax.plot(one["time"], one["pred"], color=palette[idx % len(palette)], lw=1.8, label="SVR")
-        ax.set_title(str(group), fontsize=11, fontweight="bold")
-        ax.set_xlabel("Time / Cycle")
-        ax.set_ylabel(ylabel)
+        ax.plot(one["time"], one["true"], color="#222222", lw=1.8, label="真实值")
+        ax.plot(one["time"], one["pred"], color=palette[idx % len(palette)], lw=1.8, label="SVR 预测值")
+        ax.set_title(elm_core.display_route_label(group), fontsize=11, fontweight="bold")
+        ax.set_xlabel("时间/循环")
+        ax.set_ylabel(elm_core.display_target_name(ylabel))
         ax.grid(alpha=0.25)
         ax.legend(fontsize=9)
     for idx in range(len(groups), rows * cols):
@@ -210,7 +211,7 @@ def plot_support_vectors(rows: list[dict], path: Path, title: str) -> None:
     df = pd.DataFrame(rows)
     fig, ax = plt.subplots(figsize=(9.5, 4.8))
     ax.bar(df["task_step"], df["support_ratio"], color="#7E57C2", alpha=0.84)
-    ax.set_ylabel("Support Vector Ratio")
+    ax.set_ylabel("支持向量比例")
     ax.set_ylim(0, min(1.05, max(0.1, df["support_ratio"].max() * 1.2)))
     ax.set_title(title, fontsize=14, fontweight="bold")
     ax.grid(axis="y", alpha=0.25)
@@ -397,9 +398,19 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
 
     raw, fault, rul, hi, meta = load_dataset(dataset_key, requested_name)
     raw = raw.sort_values([config.group_col, config.time_col]).reset_index(drop=True) if config.group_col in raw.columns else raw.reset_index(drop=True)
-    fault = pd.Series(fault).astype(int).reset_index(drop=True)
-    rul = pd.Series(rul).astype(float).reset_index(drop=True)
-    hi = pd.Series(hi).astype(float).reset_index(drop=True)
+    # Extract targets from sorted raw to avoid index misalignment
+    rul = raw["RUL"].astype(float)
+    hi = raw["HI"].astype(float)
+    if "binary_label" in raw.columns:
+        fault = raw["binary_label"].astype(int)
+    elif dataset_key == "sifuqi":
+        fault = (raw["HI"] <= elm_core.SERVO_WARNING_HI_THRESHOLD).astype(int)
+    elif dataset_key == "zhilengji":
+        fault = (raw["HI"] <= elm_core.COOLER_WARNING_HI_THRESHOLD).astype(int)
+    elif dataset_key == "cmapss":
+        fault = (raw["RUL"] <= elm_core.FAULT_RUL_THRESHOLD).astype(int)
+    else:
+        fault = pd.Series(0, index=raw.index, dtype=int)
 
     preprocessor = TabularPreprocessor(proposed_features_only=PROPOSED_FEATURES_ONLY)
     features = preprocessor.build_features(raw, config)
@@ -508,14 +519,14 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     plot_confusion_matrices_by_step(
         fault_prediction_metrics,
         out_dir / fault_cm_name,
-        f"{config.display_name} Fault Forecast Confusion Matrices",
+        f"{config.display_name} SVR 故障预测混淆矩阵",
     )
     created_plot_files.append(fault_cm_name)
     fault_metrics_name = f"SVR_{dataset_key}_fault_metrics_by_step.png"
     plot_fault_metrics_by_step(
         fault_prediction_metrics,
         out_dir / fault_metrics_name,
-        f"{config.display_name} Fault Forecast Metrics by Horizon",
+        f"{config.display_name} SVR 故障预测分步指标",
     )
     created_plot_files.append(fault_metrics_name)
     fault_prediction_table.to_csv(out_dir / f"SVR_{dataset_key}_fault_future_predictions.csv", index=False, encoding="utf-8-sig")
@@ -562,7 +573,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
             y_pred[:, 0],
             float(params["epsilon"] * params.get("target_scale", [1.0])[0]),
             out_dir / scatter_name,
-            f"{config.display_name} SVR {target_name} Prediction, t+{FUTURE_STEPS[0]}",
+            f"{config.display_name} SVR {target_name} 预测误差，t+{FUTURE_STEPS[0]}",
             target_name,
         )
         created_plot_files.append(scatter_name)
@@ -573,7 +584,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
             y_true[:, 0],
             y_pred[:, 0],
             out_dir / trajectory_name,
-            f"{config.display_name} SVR {target_name} Representative Trajectories, t+{FUTURE_STEPS[0]}",
+            f"{config.display_name} SVR {target_name} 代表性预测轨迹，t+{FUTURE_STEPS[0]}",
             target_name,
         )
         created_plot_files.append(trajectory_name)
@@ -587,7 +598,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     elm_core.plot_dual_target_scatter_error(
         primary_targets,
         out_dir / paired_scatter_name,
-        f"{config.display_name} RUL and HI Prediction Scatter/Error, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 预测误差，t+{primary_step}",
     )
     created_plot_files.append(paired_scatter_name)
     paired_trajectory_name = "svr_rul_hi_prediction_trajectories.png"
@@ -595,7 +606,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         future_meta.iloc[test_idx].reset_index(drop=True),
         primary_targets,
         out_dir / paired_trajectory_name,
-        f"{config.display_name} Representative RUL and HI Prediction Trajectories, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 代表性预测轨迹，t+{primary_step}",
     )
     created_plot_files.append(paired_trajectory_name)
     paired_mode_name = "svr_rul_hi_prediction_mode_metrics.png"
@@ -603,7 +614,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
         future_meta.iloc[test_idx].reset_index(drop=True),
         primary_targets,
         out_dir / paired_mode_name,
-        f"{config.display_name} RUL and HI Prediction Metrics by Mode, t+{primary_step}",
+        f"{config.display_name} RUL 与 HI 分模式预测指标，t+{primary_step}",
     )
     created_plot_files.append(paired_mode_name)
 
@@ -612,7 +623,7 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     )
     pd.DataFrame(support_rows).to_csv(out_dir / f"SVR_{dataset_key}_support_vectors.csv", index=False, encoding="utf-8-sig")
     support_plot_name = f"SVR_{dataset_key}_support_vectors.png"
-    plot_support_vectors(support_rows, out_dir / support_plot_name, f"{config.display_name} SVR Support Vector Ratio")
+    plot_support_vectors(support_rows, out_dir / support_plot_name, f"{config.display_name} SVR 支持向量比例")
     created_plot_files.append(support_plot_name)
 
     created_plot_files += run_dense_single_unit_demo(

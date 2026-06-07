@@ -214,7 +214,7 @@ results/prediction/elm_results/ELM_sensitivity_20260529_2106/
 results/assessment/gmm_results/GMM_health_20260529_2126/
 ```
 
-预测实验一般会保存指标表、预测结果表、实验 summary 和可视化图；健康评估实验一般会保存子系统指标、系统级指标和对应诊断结果。汇总后的指标表默认保存为：
+预测实验一般会保存指标表、预测结果表、实验 summary 和可视化图；健康评估实验一般会保存子系统指标、系统级指标和对应诊断结果。健康评估的可视化同时输出 G（退化程度，范围 0→1 上升）和 HI（健康指数，范围 100→0 下降）两类曲线图，其中 HI = 100 × (1 − G)。汇总后的指标表默认保存为：
 
 ```text
 results/summary_metrics.csv

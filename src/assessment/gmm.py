@@ -1,3 +1,4 @@
+# -*- coding: UTF-8 -*-
 from __future__ import annotations
 
 import argparse
@@ -338,10 +339,23 @@ def run() -> dict:
     return summary
 
 
+def gmm(**kwargs) -> dict:
+    """
+    按算法平台规范运行GMM健康状态评估。
+    :param kwargs: 算法平台保留扩展参数
+    :return: 包含compute_res健康评估结果的字典
+    """
+    # %% 健康状态评估
+    compute_res = run()
+    return {"compute_res": compute_res}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="GMM device-level and system-level health assessment.")
     parser.parse_args()
-    run()
+
+    # %% 平台入口复用
+    gmm()
 
 
 if __name__ == "__main__":

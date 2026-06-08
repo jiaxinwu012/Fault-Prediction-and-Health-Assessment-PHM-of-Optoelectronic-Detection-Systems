@@ -1,3 +1,4 @@
+# -*- coding: UTF-8 -*-
 from __future__ import annotations
 
 import argparse
@@ -646,8 +647,10 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     # Extract targets from sorted raw to avoid index misalignment
     rul = raw["RUL"].astype(float)
     hi = raw["HI"].astype(float)
-    if "binary_label" in raw.columns:
-        fault = raw["binary_label"].astype(int)
+    if dataset_key in {"sensitivity", "image_quality"}:
+        # Keep the dynamic threshold-based fault label returned by load_domain_csv.
+        # binary_label is a route-level normal/degraded flag and would become a flat line.
+        fault = pd.Series(fault).astype(int).reset_index(drop=True)
     elif dataset_key == "sifuqi":
         fault = (raw["HI"] <= elm_core.SERVO_WARNING_HI_THRESHOLD).astype(int)
     elif dataset_key == "zhilengji":
@@ -1041,9 +1044,56 @@ def run_dataset(dataset_key: str, requested_name: str = DATASET_NAME) -> dict:
     return one_row
 
 
-def main() -> None:
+def lstm(
+    dataset=DATASET_NAME,
+    split=SPLIT_MODE,
+    proposed_features_only=PROPOSED_FEATURES_ONLY,
+    sequence_length=SEQUENCE_LENGTH,
+    epochs=EPOCHS,
+    **kwargs,
+) -> dict:
+    """
+    按算法平台规范运行LSTM故障预测、RUL预测和HI预测。
+    :param dataset: 数据集名称，支持sifuqi、zhilengji、sensitivity、image_quality、cmapss或all
+    :param split: 数据划分方式，random表示随机划分，temporal表示按时间划分
+    :param proposed_features_only: 是否只使用预设退化指标特征
+    :param sequence_length: LSTM序列窗口长度
+    :param epochs: LSTM训练轮数
+    :param kwargs: 算法平台保留扩展参数
+    :return: 包含compute_res计算结果和summary_path汇总文件路径的字典
+    """
     global SPLIT_MODE, PROPOSED_FEATURES_ONLY, SEQUENCE_LENGTH, EPOCHS
 
+    # %% 通用设置
+    SPLIT_MODE = split
+    PROPOSED_FEATURES_ONLY = proposed_features_only
+    SEQUENCE_LENGTH = sequence_length
+    EPOCHS = epochs
+
+    if "elm_core" in globals():
+        elm_core.SPLIT_MODE = split
+        elm_core.PROPOSED_FEATURES_ONLY = proposed_features_only
+
+    # %% 数据集选择与算法执行
+    selected = resolve_dataset(dataset)
+    if selected == "all":
+        rows = []
+        dataset_keys = ("sifuqi", "zhilengji", "sensitivity", "image_quality")
+        if not PROPOSED_FEATURES_ONLY:
+            dataset_keys = dataset_keys + ("cmapss",)
+        for key in dataset_keys:
+            rows.append(run_dataset(key, dataset))
+        RESULT_ROOT.mkdir(parents=True, exist_ok=True)
+        summary_path = RESULT_ROOT / f"LSTM_all_{datetime.now().strftime('%Y%m%d_%H%M')}_metrics.csv"
+        pd.DataFrame(rows).to_csv(summary_path, index=False, encoding="utf-8-sig")
+        print(f"All-dataset summary saved to: {summary_path}")
+        return {"compute_res": rows, "summary_path": str(summary_path)}
+
+    compute_res = run_dataset(selected, dataset)
+    return {"compute_res": compute_res, "summary_path": None}
+
+
+def main() -> None:
     parser = argparse.ArgumentParser(description="Unified LSTM for fault prediction, RUL prediction and HI estimation.")
     parser.add_argument("--dataset", default=DATASET_NAME, help="sifuqi / zhilengji / sensitivity / image_quality / cmapss / all")
     parser.add_argument("--split", default=SPLIT_MODE, choices=["random", "temporal"])
@@ -1056,27 +1106,8 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    SPLIT_MODE = args.split
-    PROPOSED_FEATURES_ONLY = args.proposed_features_only
-    SEQUENCE_LENGTH = args.sequence_length
-    EPOCHS = args.epochs
-    elm_core.SPLIT_MODE = args.split
-    elm_core.PROPOSED_FEATURES_ONLY = args.proposed_features_only
-
-    selected = resolve_dataset(args.dataset)
-    if selected == "all":
-        rows = []
-        dataset_keys = ("sifuqi", "zhilengji", "sensitivity", "image_quality")
-        if not PROPOSED_FEATURES_ONLY:
-            dataset_keys = dataset_keys + ("cmapss",)
-        for key in dataset_keys:
-            rows.append(run_dataset(key, args.dataset))
-        RESULT_ROOT.mkdir(parents=True, exist_ok=True)
-        summary_path = RESULT_ROOT / f"LSTM_all_{datetime.now().strftime('%Y%m%d_%H%M')}_metrics.csv"
-        pd.DataFrame(rows).to_csv(summary_path, index=False, encoding="utf-8-sig")
-        print(f"All-dataset summary saved to: {summary_path}")
-    else:
-        run_dataset(selected, args.dataset)
+    # %% 平台入口复用
+    lstm(**vars(args))
 
 
 if __name__ == "__main__":
